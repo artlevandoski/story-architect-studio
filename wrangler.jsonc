@@ -1,7 +1,7 @@
 // Story Architect Studio | Worker configuration
 // The top level is LOCAL DEVELOPMENT ONLY: its database_id is a placeholder
-// that matches no real Cloudflare resource, so a
-// deploy cannot reach live data.
+// that matches no real Cloudflare resource, so a deploy
+// cannot reach live data.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "story-architect-studio-local",
