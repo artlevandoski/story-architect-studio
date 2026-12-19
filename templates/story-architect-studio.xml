@@ -8,11 +8,17 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/artlevandoski/story-architect-studio/issues</Support>
   <Project>https://github.com/artlevandoski/story-architect-studio</Project>
-  <ReadMe>https://github.com/artlevandoski/story-architect-studio/blob/main/SELF_HOSTING.md</ReadMe>
-  <TemplateURL>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/selfhost/unraid-template.xml</TemplateURL>
+  <ReadMe>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/README.md</ReadMe>
+  <TemplateURL>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/templates/story-architect-studio.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/selfhost/icon.png</Icon>
-  <Overview>Story Architect Studio: a private home for creative projects, with ideas, artwork, tasks, a calendar and a journal. After the first start, open the web page within an hour and choose your password.</Overview>
+  <Overview>A private home for your creative projects. Capture ideas from your phone, keep the artwork, notes, tasks and journal of each project together, plan with a calendar, and pick up where you left off. One owner, with a password you choose: after installing, open the WebUI within an hour to set it (restart the container if you miss that). Everything is kept in one folder that you can back up, and exports to a ZIP. This is an early release.</Overview>
   <Category>Productivity:</Category>
+  <ExtraSearchTerms>project planner creative writing novel game design artwork notes ideas tasks calendar journal</ExtraSearchTerms>
+  <License>AGPL-3.0-only</License>
+  <Screenshot>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/docs/screenshots/dashboard.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/docs/screenshots/projects.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/docs/screenshots/project.jpg</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/docs/screenshots/phone-capture.jpg</Screenshot>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <ExtraParams>--security-opt no-new-privileges:true --stop-timeout 20</ExtraParams>
   <Config Name="Web page port" Target="8080" Default="8484" Mode="tcp" Description="The port for the studio's web page." Type="Port" Display="always" Required="true" Mask="false">8484</Config>

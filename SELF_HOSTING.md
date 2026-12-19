@@ -12,7 +12,12 @@ Run the studio on your own server, with everything it keeps in one folder. No Cl
 
 ## Unraid
 
-1. Copy `selfhost/unraid-template.xml` to `/boot/config/plugins/dockerMan/templates-user/my-StoryArchitectStudio.xml` on the server.
+1. In the Unraid terminal (**>_**), download the template:
+
+   ```
+   wget -O /boot/config/plugins/dockerMan/templates-user/my-StoryArchitectStudio.xml https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/templates/story-architect-studio.xml
+   ```
+
 2. Go to **Docker → Add Container** and choose **StoryArchitectStudio** from the template list.
 3. Check the port (8484) and the data folder (`/mnt/user/appdata/story-architect-studio`), then press **Apply**.
 4. Open the **WebUI** within an hour and choose your name and password.

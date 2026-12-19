@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <CommunityApplications>
-  <Profile>Maker of Story Architect Studio, a private, self-hosted home for creative projects: ideas, artwork, tasks, a calendar and a journal. Free and open source.</Profile>
+  <Profile>Maker of Story Architect Studio, a private, self-hosted home for creative projects: ideas, artwork, tasks, a calendar and a journal. Free and open source. For help, open an issue on GitHub.</Profile>
   <Icon>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/selfhost/icon.png</Icon>
   <WebPage>https://github.com/artlevandoski/story-architect-studio</WebPage>
 </CommunityApplications>
