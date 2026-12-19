@@ -167,6 +167,25 @@ describe('export and import', () => {
     expect(after.assets.length).toBe(before.assets.length);
   });
 
+  it('shows the artwork version that was chosen, not only the newest', async () => {
+    const a = await client('tester-a');
+    const b = await client('tester-b');
+    const { artId } = await stock(a);
+    const before = await exportOf(a);
+    const first = before.assets.find((x) => x.itemId === artId && x.version === 1)!;
+    const item = before.items.find((x) => x.id === artId)!;
+    expect(item.assetId).not.toBe(first.id);
+    await importInto(b, 'tester-b', before, async (id) => (await bytesCall('tester-a', 'GET', `/api/w/${a.ws}/assets/${id}/original`)).bytes);
+    const shown = async () => (await exportOf(b)).items.find((x) => x.id === artId)!.assetId;
+    expect(await shown()).toBe(item.assetId);
+    const link = (assetId: string, itemId = artId) => b.send('POST', '/restore/commit', { kind: 'links', records: [{ itemId, assetId }] });
+    expect((await link(first.id)).status).toBe(200);
+    expect(await shown()).toBe(first.id);
+    // A version that is not this item's is ignored.
+    await link(uid());
+    expect(await shown()).toBe(first.id);
+  });
+
   it('finishes artwork whose upload was interrupted when the import is run again', async () => {
     const b = await client('tester-b');
     const p = (await b.send('POST', '/restore/commit', { kind: 'projects', records: [{ id: uid(), name: 'Resume', type: 'Music', createdAt: '2027-01-01T00:00:00.000Z', updatedAt: '2027-01-01T00:00:00.000Z' }] })).body;

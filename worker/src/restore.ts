@@ -98,6 +98,14 @@ on('POST', '/restore/commit', (c) => write(c, 'restore.commit', async () => {
       const projectId = id(r, 'projectId', false);
       const coverId = id(r, 'coverItemId', false);
       const logoId = id(r, 'logoItemId', false);
+      const assetId = id(r, 'assetId', false);
+      if (itemId && assetId) {
+        // Uploading shows the newest version; this puts back the one that was chosen.
+        statements.push(db.prepare(`UPDATE items SET asset_id = ?, updated_at = ?, revision = revision + 1
+          WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL AND asset_id IS NOT ?
+          AND EXISTS (SELECT 1 FROM assets WHERE workspace_id = ? AND id = ? AND item_id = ? AND status = 'ready' AND deleted_at IS NULL)`)
+          .bind(assetId, t, c.ws, itemId, assetId, c.ws, assetId, itemId));
+      }
       if (itemId && sourceId) {
         statements.push(db.prepare(`UPDATE items SET source_item_id = ? WHERE workspace_id = ? AND id = ? AND source_item_id IS NULL
           AND EXISTS (SELECT 1 FROM items WHERE workspace_id = ? AND id = ?)`).bind(sourceId, c.ws, itemId, c.ws, sourceId));

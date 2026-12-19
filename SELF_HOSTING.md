@@ -85,9 +85,13 @@ Turn on **Force SSL** or the equivalent, so nobody signs in over plain HTTP from
 
 ## Moving from another studio
 
-In the old studio, use **Settings → Your data → Export everything** and include private links. In the new one, choose that file under **Import an export**. You see what it holds before anything is added. This works between the Cloudflare and self-hosted editions in either direction. The trash, revision history and profile picture do not move.
+In the old studio, use **Settings → Your data → Export everything** and include private links. In the new one, choose that file under **Import an export**. You see what it holds before anything is added. This works between the Cloudflare and self-hosted editions in either direction. The old studio is not changed. The trash, revision history and profile picture do not move. Journal entries show your name in the new studio.
+
+Move with version 0.1.2 or later: 0.1.1 shows the newest version of an artwork even when you had gone back to an earlier one.
 
 ## For developers
+
+Needs Node 26. Run `npm ci` first.
 
 | Command | What it does |
 | --- | --- |

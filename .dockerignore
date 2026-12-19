@@ -5,10 +5,13 @@
 !tsconfig*.json
 !vite.selfhost.config.ts
 !index.html
+!LICENSE
+!TRADEMARKS.md
 !brand/icon.png
 !brand/logo.png
 !migrations
 !public
+!scripts/licenses.ts
 !scripts/release.ts
 !selfhost/src
 !shared

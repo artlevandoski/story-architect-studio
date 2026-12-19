@@ -6,7 +6,11 @@
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
+  <Support>https://github.com/artlevandoski/story-architect-studio/issues</Support>
   <Project>https://github.com/artlevandoski/story-architect-studio</Project>
+  <ReadMe>https://github.com/artlevandoski/story-architect-studio/blob/main/SELF_HOSTING.md</ReadMe>
+  <TemplateURL>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/selfhost/unraid-template.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/artlevandoski/story-architect-studio/main/selfhost/icon.png</Icon>
   <Overview>Story Architect Studio: a private home for creative projects, with ideas, artwork, tasks, a calendar and a journal. After the first start, open the web page within an hour and choose your password.</Overview>
   <Category>Productivity:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>

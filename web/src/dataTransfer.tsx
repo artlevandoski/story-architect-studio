@@ -144,6 +144,7 @@ function ImportPanel() {
     let done = 0;
     const added: Record<string, number> = {};
     const skipped: Record<string, number> = {};
+    const uploaded = new Set<string>();
     const tally = (kind: string, body: { added: string[]; skipped: number }) => {
       added[kind] = (added[kind] ?? 0) + body.added.length;
       skipped[kind] = (skipped[kind] ?? 0) + body.skipped;
@@ -156,8 +157,13 @@ function ImportPanel() {
       }
       for (const [i, a] of data.assets.entries()) {
         setStage({ name: 'importing', done, total, note: `Uploading artwork ${i + 1} of ${data.assets.length}…` });
-        await importAsset(ws, a, originals.get(a.id)!, tally);
+        if (await importAsset(ws, a, originals.get(a.id)!, tally)) uploaded.add(a.itemId);
         done++;
+        // After an item's last version, show the version that was chosen in the old studio.
+        const chosen = data.items.find((x) => x.id === a.itemId)?.assetId;
+        if (chosen && uploaded.has(a.itemId) && !data.assets.slice(i + 1).some((x) => x.itemId === a.itemId)) {
+          await api.write('POST', `/api/w/${ws}/restore/commit`, { kind: 'links', records: [{ itemId: a.itemId, assetId: chosen }] }, newId());
+        }
       }
       invalidate();
       // Every task is also an item record; count them once, as the preview does.
@@ -218,9 +224,10 @@ async function importAsset(ws: string, a: ExportAsset, original: Blob, tally: (k
     records: [{ ...record, thumbType: prepared.thumbType, thumbBytes: prepared.thumbBytes, thumbDigest: prepared.thumbDigest }],
   }, newId());
   tally('assets', res);
-  if (!res.added.length) return;
+  if (!res.added.length) return false;
   await api.putBytes(`/api/w/${ws}/assets/${a.id}/original`, original);
   await api.putBytes(`/api/w/${ws}/assets/${a.id}/thumb`, prepared.thumb);
+  return true;
 }
 
 function ImportPreview({ stage, onCancel, onConfirm }: {

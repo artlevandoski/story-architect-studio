@@ -18,22 +18,13 @@ Read [SELF_HOSTING.md](SELF_HOSTING.md) for Unraid, Docker Compose, backups, upd
 
 This is an early release for one owner per studio. Keep another copy of anything important.
 
-## Work on it
+## Change it
 
-Needs Node 26.
-
-| Command | What it does |
-| --- | --- |
-| `npm ci` | Install what the build needs |
-| `npm run check` | Type checks, all tests and both builds |
-| `npm run build:selfhost` | Build the server and web app into `dist-selfhost` |
-| `npm run start:selfhost` | Run that build at http://127.0.0.1:8484 |
-
-| Folder | What it holds |
-| --- | --- |
-| `web/` | The app: React and TypeScript |
-| `worker/` | The API, shared by the self-hosted and Cloudflare editions |
-| `selfhost/` | What the self-hosted edition adds: database, files, sign-in and web server |
-| `shared/`, `migrations/`, `test/` | Shared code, the database schema and the tests |
-
+The code is TypeScript. [SELF_HOSTING.md](SELF_HOSTING.md#for-developers) ends with the commands for building and testing it.
 Some comments mention design documents that are not part of this repository.
+
+## License
+
+Copyright (C) 2026 artlevandoski. Free software under the [GNU Affero General Public License, version 3](LICENSE), with no
+warranty. If you share a changed version, or let other people use one over a network, you must offer them its source code
+under the same license. The name and logo are not included: see [TRADEMARKS.md](TRADEMARKS.md).

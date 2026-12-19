@@ -8,6 +8,9 @@ import { Link } from './router';
 import { ErrorRetry, Loading } from './ui';
 import type { HealthCheck, HealthReport } from '../../shared/types';
 import { attention, environmentOf, when } from '../../shared/health';
+
+/** If you share a changed version, point this at your own source. */
+const SOURCE_URL = 'https://github.com/artlevandoski/story-architect-studio';
 export { environmentOf, footerText } from '../../shared/health';
 
 function CheckLine({ c }: { c: HealthCheck }) {
@@ -114,6 +117,25 @@ export function HealthNotice() {
       <strong>Studio health:</strong> {issues[0]}{issues.length > 1 ? ` (and ${issues.length - 1} more)` : ''}{' '}
       <Link to="/settings#health">Open Studio health</Link>
     </p>
+  );
+}
+
+/** The license and where to get the source, which the AGPL asks every copy on a network to offer. */
+export function AboutStudio() {
+  const { session } = useStudio();
+  if (environmentOf(session) !== 'self-hosted') return null;
+  return (
+    <section className="card stack">
+      <h2>About this app</h2>
+      <p className="muted small">
+        Story Architect Studio is free software under the GNU Affero General Public License, version 3. It comes with no warranty.
+        You can read, change and share its code. The name and logo are not part of that license.
+      </p>
+      <div className="row">
+        <a className="btn" href={SOURCE_URL} target="_blank" rel="noreferrer">Get the source code</a>
+        <a className="btn" href="/licenses.txt" target="_blank" rel="noreferrer">Read the licenses</a>
+      </div>
+    </section>
   );
 }
 

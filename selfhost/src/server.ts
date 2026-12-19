@@ -21,7 +21,7 @@ export interface Options { data: string; client: string; migrations: string }
 const MAX_BODY = 32 * 1024 * 1024;
 const MAX_AUTH_BODY = 4000;
 const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json',
 };
 const PAGE_HEADERS = {
