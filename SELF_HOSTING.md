@@ -2,7 +2,7 @@
 
 Run the studio on your own server, with everything it keeps in one folder. No Cloudflare account is needed.
 
-> **Early release.** The image is public at `ghcr.io/artlevandoski/story-architect-studio`. Installing on Unraid, updating and restoring have not been rehearsed yet, so keep another copy of anything important.
+> **Early release.** The image is public at `ghcr.io/artlevandoski/story-architect-studio`. Installing, updating and restoring have been tested on one Unraid server. Docker Compose and ARM devices have not been tested yet. Keep another copy of anything important.
 
 ## What you need
 
