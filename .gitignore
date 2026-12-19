@@ -1,0 +1,15 @@
+node_modules/
+.wrangler/
+.env*
+!.env.example
+.dev.vars*
+dist/
+dist-selfhost/
+.selfhost-data/
+studio-data/
+coverage/
+*.sqlite*
+*.log
+backups/
+private/
+!.dev.vars.example

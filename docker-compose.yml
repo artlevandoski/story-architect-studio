@@ -1,0 +1,21 @@
+# Story Architect Studio, self-hosted. See SELF_HOSTING.md.
+#   docker compose up -d
+# Then open http://<this computer>:8484 within an hour and choose your password.
+services:
+  studio:
+    image: ghcr.io/artlevandoski/story-architect-studio:latest
+    # To build from the source instead: docker compose up -d --build
+    build: .
+    container_name: story-architect-studio
+    restart: unless-stopped
+    ports:
+      - "8484:8080"
+    environment:
+      TZ: America/New_York   # your time zone
+      PUID: 1000             # the user and group that own the data folder
+      PGID: 1000
+    volumes:
+      - ./studio-data:/data  # everything the studio keeps; back this folder up
+    stop_grace_period: 20s
+    security_opt:
+      - no-new-privileges:true

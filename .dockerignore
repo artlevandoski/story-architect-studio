@@ -1,0 +1,16 @@
+# Only what the build needs. Everything else, including local data, secrets and backups, stays out.
+*
+!package.json
+!package-lock.json
+!tsconfig*.json
+!vite.selfhost.config.ts
+!index.html
+!brand/icon.png
+!brand/logo.png
+!migrations
+!public
+!scripts/release.ts
+!selfhost/src
+!shared
+!web
+!worker/src

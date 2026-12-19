@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Story Architect Studio | Prototype export</title>
+<!--
+  Read-only export for the browser prototype (prototype/index.html), which keeps
+  its data in IndexedDB on the origin where it was used.
+
+  How to use: serve this file from the SAME origin as the prototype (for
+  example, place it next to the prototype's index.html on that host), open it in
+  each browser where you edited the prototype, and press Export. Import the
+  downloaded file in Story Architect Studio under Settings.
+
+  This page never writes, upgrades or clears the prototype's storage. If no
+  prototype data exists on this origin it says so and creates nothing.
+-->
+<style>
+  body { margin: 0; background: #090f1e; color: #f5f7ff; font: 16px/1.5 system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; padding: 20px; box-sizing: border-box; }
+  main { max-width: 560px; display: grid; gap: 14px; }
+  h1 { font-size: 26px; margin: 0; }
+  p { margin: 0; color: #c8d3e6; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 12px 18px; min-height: 44px; background: #7bf2bd; color: #08261c; cursor: pointer; justify-self: start; }
+  button:focus-visible { outline: 3px solid #ffbd42; outline-offset: 3px; }
+  #status { min-height: 1.5em; color: #f5f7ff; }
+  .warn { color: #ff9aa8; }
+</style>
+<main>
+  <h1>Export prototype data</h1>
+  <p>This downloads a copy of the projects, ideas, notes, tasks, links and uploaded pictures saved by the prototype in this browser. Your prototype data stays exactly as it is.</p>
+  <button id="go" type="button">Export</button>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+  const DB = 'architectV1', STORE = 'studio', KEY = 1;
+  const status = document.getElementById('status');
+  const say = (t, warn) => { status.textContent = t; status.className = warn ? 'warn' : ''; };
+
+  function readRecord() {
+    return new Promise((resolve, reject) => {
+      // Open without a version so an existing database is never upgraded.
+      const req = indexedDB.open(DB);
+      req.onupgradeneeded = () => {
+        // The database did not exist. Abort so nothing is created.
+        req.transaction.abort();
+        resolve(null);
+      };
+      req.onerror = () => (req.error && req.error.name === 'AbortError' ? resolve(null) : reject(req.error));
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE)) { db.close(); return resolve(null); }
+        const get = db.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
+        get.onsuccess = () => { db.close(); resolve(get.result ?? null); };
+        get.onerror = () => { db.close(); reject(get.error); };
+      };
+    });
+  }
+
+  document.getElementById('go').addEventListener('click', async () => {
+    say('Reading…');
+    try {
+      const data = await readRecord();
+      if (!data) return say('No prototype data was found in this browser on this site. Open this page from the same address where you used the prototype.', true);
+      const file = { format: 'story-architect-prototype-export', version: 1, exportedAt: new Date().toISOString(), data };
+      const blob = new Blob([JSON.stringify(file)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'story-architect-prototype-' + new Date().toISOString().slice(0, 10) + '.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      const projects = Array.isArray(data.projects) ? data.projects.length : 0;
+      const inbox = Array.isArray(data.inbox) ? data.inbox.length : 0;
+      say('Exported ' + projects + (projects === 1 ? ' project' : ' projects') + ' and ' + inbox + ' inbox ' + (inbox === 1 ? 'idea' : 'ideas') + '. Keep this file until the import is checked.');
+    } catch (e) {
+      say('The export failed: ' + (e && e.name ? e.name : 'unknown error') + '. Nothing was changed.', true);
+    }
+  });
+</script>
+</html>

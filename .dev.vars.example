@@ -1,0 +1,4 @@
+# Local development only. Copy to .dev.vars (git-ignored) with: npm run setup
+# Enables the local test identity. It is also refused unless the request host is
+# localhost, 127.0.0.1 or [::1], so it cannot work in a deployed build.
+LOCAL_TEST_IDENTITY=enabled
