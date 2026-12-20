@@ -16,6 +16,9 @@ services:
       PGID: 1000
     volumes:
       - ./studio-data:/data  # everything the studio keeps; back this folder up
+      # Automatic nightly backups: a folder on another disk or a network share.
+      # Create it first, then remove the # below.
+      # - /path/on/another/disk/studio-backups:/backup
     stop_grace_period: 20s
     security_opt:
       - no-new-privileges:true

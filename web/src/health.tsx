@@ -10,7 +10,7 @@ import type { HealthCheck, HealthReport } from '../../shared/types';
 import { attention, environmentOf, when } from '../../shared/health';
 
 /** If you share a changed version, point this at your own source. */
-const SOURCE_URL = 'https://github.com/artlevandoski/story-architect-studio';
+export const SOURCE_URL = 'https://github.com/artlevandoski/story-architect-studio';
 export { environmentOf, footerText } from '../../shared/health';
 
 function CheckLine({ c }: { c: HealthCheck }) {
@@ -23,17 +23,16 @@ function CheckLine({ c }: { c: HealthCheck }) {
 }
 
 export function StudioHealth() {
-  const { session, ws, toast } = useStudio();
+  const { session, ws, toast, invalidate } = useStudio();
   const res = useResource<HealthReport>('/health');
   const [checking, setChecking] = useState(false);
-  const [fresh, setFresh] = useState<HealthReport | null>(null);
-  const report = fresh ?? res.data;
+  const report = res.data;
 
   const checkNow = async () => {
     setChecking(true);
     try {
       const r = await api.query<HealthReport>(`/api/w/${ws}/health/check`, {});
-      setFresh(r);
+      invalidate();
       toast(r.lastCheck?.ok ? 'Check finished: all OK' : 'Check finished: something needs attention');
     } catch (e) {
       toast('The check could not run: ' + (e instanceof Error ? e.message : 'unknown error'));
@@ -155,7 +154,7 @@ export function DataLocation() {
       ) : env === 'self-hosted' ? (
         <p className="muted small">
           Your work is stored in this server's data folder: the database, your artwork and a copy of the database from each of the last seven days.
-          Back up that whole folder to another disk or computer. Deleted things stay in the Trash for 30 days, and Export everything above makes a copy you can read anywhere.
+          Keep a copy on another disk or computer: automatic backups, under Backups above, do that every night. Deleted things stay in the Trash for 30 days, and Export everything above makes a copy you can read anywhere.
         </p>
       ) : env === 'staging' ? (
         <p className="muted small">This is private staging, for trying changes before they reach production. Use test data only: staging can be reset.</p>

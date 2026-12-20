@@ -498,6 +498,14 @@ dialog::backdrop { background: #020613c4; }
 .import-preview { background: var(--panel-2); }
 .import-preview h4 { margin: 0; overflow-wrap: anywhere; }
 
+/* Backups */
+.backup-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.backup-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
+.backup-file { display: grid; gap: 2px; flex: 1; min-width: 0; min-height: var(--touch); align-content: center; margin: 0; padding: 10px 0; text-decoration: none; overflow-wrap: anywhere; }
+.backup-file strong .icon { vertical-align: -3px; }
+a.backup-file:hover strong { text-decoration: underline; }
+.backup-list .btn { flex: none; min-height: var(--touch); }
+
 /* Studio health */
 .health-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 .health-facts dt { color: var(--muted); }

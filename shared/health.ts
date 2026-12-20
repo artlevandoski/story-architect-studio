@@ -27,6 +27,14 @@ export function attention(r: HealthReport, nowMs = Date.now()): string[] {
   const dayAgo = new Date(nowMs - 86400_000).toISOString().slice(0, 10);
   const recent = r.errors.filter((e) => e.day >= dayAgo).reduce((n, e) => n + e.count, 0);
   if (recent) out.push(`${recent} unexpected server ${recent === 1 ? 'error' : 'errors'} in the last day.`);
+  const b = r.backup;
+  if (b && b.state !== 'off') {
+    if (b.state === 'missing') out.push('The backup folder is missing, so backups have stopped.');
+    else if (b.state === 'unmarked') out.push('The backup folder is not the one used before, so backups have stopped.');
+    else if (b.lastError) out.push(`The last backup failed: ${b.lastError.message}`);
+    if (b.last && !b.running && nowMs - new Date(b.last.at).getTime() > STALE_HOURS * 3600_000) out.push(`The last good backup is from ${when(b.last.at)}, over two days ago.`);
+    if (b.last?.missingArtwork) out.push(`${b.last.missingArtwork} artwork ${b.last.missingArtwork === 1 ? 'file is' : 'files are'} missing or damaged in the studio, so the last backup does not have ${b.last.missingArtwork === 1 ? 'it' : 'them'}.`);
+  }
   return out;
 }
 

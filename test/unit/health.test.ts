@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { attention, environmentOf, footerText } from '../../shared/health';
-import type { HealthCheck, HealthReport, SessionInfo } from '../../shared/types';
+import type { BackupReport, HealthCheck, HealthReport, SessionInfo } from '../../shared/types';
 
 const NOW = Date.parse('2027-03-10T12:00:00.000Z');
 const check = (over: Partial<HealthCheck> = {}): HealthCheck => ({
@@ -26,6 +26,24 @@ describe('studio health wording', () => {
         { day: '2027-03-01', kind: 'Error', count: 9, lastAt: '2027-03-01T09:00:00.000Z' }],
     });
     expect(attention(r, NOW)).toEqual(['1 broken reference between records.', '2 unexpected server errors in the last day.']);
+  });
+});
+
+describe('backup warnings', () => {
+  const last = { at: '2027-03-10T03:17:00.000Z', trigger: 'schedule' as const, bytes: 1, artwork: 1, missingArtwork: 0 };
+  const said = (over: Partial<BackupReport>) => attention(report({ backup: { state: 'ready', running: false, last, lastError: null, ...over } }), NOW);
+  it('is quiet when backups are off or recent', () => {
+    expect(said({})).toEqual([]);
+    expect(said({ state: 'off', last: null })).toEqual([]);
+    expect(said({ last: null })).toEqual([]);
+  });
+  it('says what is wrong', () => {
+    const lastError = { at: '2027-03-10T03:17:00.000Z', message: 'The disk is full.' };
+    expect(said({ state: 'missing', lastError })).toEqual(['The backup folder is missing, so backups have stopped.']);
+    expect(said({ state: 'unmarked' })[0]).toMatch(/not the one used before/);
+    expect(said({ lastError })).toEqual(['The last backup failed: The disk is full.']);
+    expect(said({ last: { ...last, at: '2027-03-07T03:17:00.000Z' } })[0]).toMatch(/over two days ago/);
+    expect(said({ last: { ...last, missingArtwork: 2 } })[0]).toMatch(/^2 artwork files are missing/);
   });
 });
 

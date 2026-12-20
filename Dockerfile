@@ -11,11 +11,12 @@ RUN RELEASE="$RELEASE" npm run build:selfhost
 
 FROM node:26-alpine
 RUN apk add --no-cache tzdata
-ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
+ENV NODE_ENV=production PORT=8080 DATA_DIR=/data BACKUP_DIR=/backup
 WORKDIR /app
 COPY --from=build /src/dist-selfhost ./
 VOLUME /data
 EXPOSE 8080
 # Starts as root only to give the data folder to PUID:PGID, then runs as that user.
-HEALTHCHECK --interval=60s --timeout=5s --start-period=30s CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+# The check uses the image's small wget, not a second Node process, and runs often only while starting.
+HEALTHCHECK --interval=5m --timeout=10s --start-period=60s --start-interval=5s CMD wget -q -Y off -O /dev/null "http://127.0.0.1:$PORT/healthz" || exit 1
 CMD ["node", "server.js"]

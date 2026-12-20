@@ -1,6 +1,7 @@
 import { OwnerAccount } from '../ownerSignIn';
 import { useRef, useState } from 'react';
 import { YourData } from '../dataTransfer';
+import { Backups } from '../backups';
 import { AboutStudio, DataLocation, StudioHealth } from '../health';
 import { ProfilePictureSettings } from '../avatar';
 import { ReminderSettings } from '../reminders';
@@ -123,6 +124,7 @@ export function SettingsView() {
       )}
       <ProfilePictureSettings />
       <StudioHealth />
+      <Backups />
       <DeviceSettings />
       <ReminderSettings />
       <section className="card stack">

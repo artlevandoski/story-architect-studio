@@ -6,6 +6,7 @@ node_modules/
 dist/
 dist-selfhost/
 .selfhost-data/
+.selfhost-backup/
 studio-data/
 coverage/
 *.sqlite*

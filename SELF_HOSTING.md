@@ -60,15 +60,71 @@ node server.js reset-password
 | `media/` | Your artwork |
 | `sign-in.sqlite` | Your password (stored only as a one-way hash) and signed-in devices |
 | `copies/` | A copy of the database from each of the last 7 days, and from before each of the last 5 updates |
+| `backups.json` | Where automatic backups go and how the last one went |
+| `before-restore-…/` | What a restore replaced. Delete it once you are happy with the restored studio |
 
 Files ending in `-wal` and `-shm` belong to the databases. Never delete them while the studio is running.
 
-**Back up the whole folder to another disk or computer.** Anyone with a copy can read your work, because it is not encrypted. The cleanest backup is made with the container stopped. If it was running, restore the newest file in `copies/` instead of `studio.sqlite`.
+## Automatic backups
 
-### Restore
+From version 0.1.3 the studio can back itself up every night to a second folder. Choose one on **another disk, or better, another computer** (a network share). A backup on the same disk is lost with it.
+
+**Unraid**
+
+1. Create a folder for the backups, for example on a share that is not on the same disk as appdata.
+2. Go to **Docker**, click the studio's icon and choose **Edit**.
+3. If **Backup folder (optional)** is listed, choose your folder there. If not, choose **Add another Path, Port, Variable, Label or Device**, then **Path**, and enter `/backup` as the container path and your folder as the host path.
+4. For a disk or share mounted by Unassigned Devices, set the access mode to **Read/Write - Slave**.
+5. Press **Apply**, then open **Settings → Backups** in the studio and press **Back up now**.
+
+**Docker Compose:** create the folder, remove the `#` before the `/backup` line in `docker-compose.yml`, set your path, and run `docker compose up -d`.
+
+The folder must be writable by the studio's user (`PUID` and `PGID`).
+
+- **What is saved:** both databases and all artwork, checked after writing. Artwork is stored once and shared by the backups that need it, so never delete or move single files in there.
+- **When:** every night after the 03:17 check, or at the next start if the server was off.
+- **How long:** automatic backups rotate. The studio keeps those from the last day, the newest of each of the last 7 days, and the newest of each of the 4 weeks before this one. Old ones are removed only after a new one has passed its checks.
+- **Manual backups:** **Back up now** makes one at any time. It stays until you delete it.
+- **Download or delete:** choose a backup in **Settings → Backups** to download it as a ZIP, or press **Delete**. Deleting also removes artwork that no other backup needs.
+- **Once a week** all stored artwork is read again, and damaged files are replaced from the studio.
+- **Warnings** appear in Studio health and on the dashboard when a backup fails, the folder is missing, or none has worked for two days.
+- **A missing disk:** the studio marks its folder. If the mark is gone it writes nothing, so a disconnected disk cannot fill the wrong place. Reconnect it and restart the container. If you moved to a new folder on purpose, press **Use this folder and back up**.
+
+**Backups are not encrypted.** Anyone who can open the folder or a downloaded ZIP can read your work. They also hold your password as a one-way hash. Use a private folder, or an encrypted disk.
+
+## Restore a backup
+
+This also works on a fresh install: start a new studio with the same `/backup` folder. You do not need to set it up first.
+
+To restore a downloaded ZIP, unpack it into the backup folder first. Keep the folder `story-architect-studio-…` inside the ZIP as it is.
+
+1. Open the container's console and list the backups:
+
+   ```
+   node server.js restore
+   ```
+
+2. Choose one by its name, or use `latest`:
+
+   ```
+   node server.js restore latest
+   ```
+
+   The backup is checked and copied into the data folder, which needs enough room for it. Nothing has changed yet, and `node server.js restore cancel` drops it.
+
+3. Restart the container.
+4. Sign in with the password from the time of the backup, and check **Settings → Studio health**. Every device has to sign in again.
+
+What was there before is kept in `before-restore-…` in the data folder, including anything saved between steps 2 and 3. Devices with changes waiting offline send them after they sign in again.
+
+A studio restored onto a fresh install makes its own new folder beside the old one. The old one is never removed for you.
+
+## Without a backup folder
+
+Copy the whole data folder to another disk or computer yourself. The cleanest copy is made with the container stopped. If it was running, use the newest file in `copies/` instead of `studio.sqlite`. To restore it:
 
 1. Stop the container.
-2. Put your backup in place of the data folder.
+2. Put your copy in place of the data folder.
 3. To use a database from `copies/`, first delete `studio.sqlite`, `studio.sqlite-wal` and `studio.sqlite-shm`. Then copy the one you want to `studio.sqlite`.
 4. Start the container, sign in and check **Settings → Studio health**.
 

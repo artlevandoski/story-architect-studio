@@ -22,7 +22,8 @@
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <ExtraParams>--security-opt no-new-privileges:true --stop-timeout 20</ExtraParams>
   <Config Name="Web page port" Target="8080" Default="8484" Mode="tcp" Description="The port for the studio's web page." Type="Port" Display="always" Required="true" Mask="false">8484</Config>
-  <Config Name="Data folder" Target="/data" Default="/mnt/user/appdata/story-architect-studio" Mode="rw" Description="Everything the studio keeps. Back this folder up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/story-architect-studio</Config>
+  <Config Name="Data folder" Target="/data" Default="/mnt/user/appdata/story-architect-studio" Mode="rw" Description="Everything the studio keeps." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/story-architect-studio</Config>
+  <Config Name="Backup folder (optional)" Target="/backup" Default="" Mode="rw" Description="A folder for automatic nightly backups of everything, best on a different disk or a network share. Leave it empty to go without. Choose Read/Write - Slave for a disk or share mounted by Unassigned Devices. Backups are not encrypted." Type="Path" Display="always" Required="false" Mask="false"></Config>
   <Config Name="PUID" Target="PUID" Default="99" Description="User that owns the data folder (99 is nobody on Unraid)." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Description="Group that owns the data folder (100 is users on Unraid)." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
 </Container>

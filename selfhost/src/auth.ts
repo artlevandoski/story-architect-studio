@@ -57,6 +57,13 @@ export class OwnerSignIn {
 
   close() { this.db.close(); }
 
+  /** For backups: the password hash without any session, so a restored studio starts signed out everywhere. */
+  copyTo(path: string) {
+    this.db.prepare('VACUUM INTO ?').run(path);
+    const copy = new DatabaseSync(path);
+    try { copy.exec('DELETE FROM sessions; DELETE FROM setup; VACUUM;'); } finally { copy.close(); }
+  }
+
   private owner(): Owner | null {
     return (this.db.prepare('SELECT name, password FROM owner WHERE id = 1').get() as unknown as Owner | undefined) ?? null;
   }

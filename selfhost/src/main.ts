@@ -1,13 +1,17 @@
-// Entry point. "node server.js" runs the studio; "node server.js reset-password"
-// lets the person who runs the server choose a new password.
+// Entry point. "node server.js" runs the studio. For the person who runs the
+// server, "reset-password" lets them choose a new password and "restore" brings
+// back an automatic backup.
 import { chownSync, existsSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OwnerSignIn } from './auth';
+import { cancelRestore, prepareRestore, showBackups } from './restore';
 import { Studio } from './server';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const data = resolve(process.env.DATA_DIR ?? '/data');
+/** A second folder for automatic backups. Without one, or when it is not mounted, they are off. */
+const backups = process.env.BACKUP_DIR ? resolve(process.env.BACKUP_DIR) : undefined;
 const port = Number(process.env.PORT ?? 8080);
 
 /** Started as root (the container's default), take on PUID and PGID before opening any data. */
@@ -23,6 +27,10 @@ function dropPrivileges() {
     if (s.isDirectory()) for (const f of readdirSync(p)) own(join(p, f));
   };
   own(data);
+  // Docker makes a missing mount folder as root. Only a still empty one is taken on; nothing already there is touched.
+  try {
+    if (backups && !readdirSync(backups).length) chownSync(backups, uid, gid);
+  } catch { /* not mounted, or a share that keeps its own owners */ }
   process.setgroups!([]);
   process.setgid!(gid);
   process.setuid!(uid);
@@ -40,9 +48,17 @@ async function main() {
     console.log('Every device is signed out. Open the studio within the next hour and choose a new password. Your work is unchanged.');
     return;
   }
-  if (process.argv[2]) throw new Error(`Unknown command: ${process.argv[2]}. The only command is reset-password.`);
+  const migrations = join(here, 'migrations');
+  if (process.argv[2] === 'restore') {
+    const wanted = process.argv[3];
+    if (!wanted) await showBackups({ data, folder: backups, migrations });
+    else if (wanted === 'cancel') console.log(cancelRestore(data) ? 'The restore was cancelled. Nothing was changed.' : 'No restore was waiting.');
+    else await prepareRestore({ data, folder: backups, migrations }, wanted);
+    return;
+  }
+  if (process.argv[2]) throw new Error(`Unknown command: ${process.argv[2]}. The commands are reset-password and restore.`);
 
-  const studio = new Studio({ data, client: join(here, 'client'), migrations: join(here, 'migrations') });
+  const studio = new Studio({ data, backups, client: join(here, 'client'), migrations });
   let stopping = false;
   const stop = () => {
     if (stopping) return;

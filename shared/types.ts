@@ -62,6 +62,36 @@ export interface HealthReport {
   lastCheck: HealthCheck | null;
   recentChecks: HealthCheck[];
   errors: { day: string; kind: string; count: number; lastAt: string }[];
+  /** Self-hosted edition only. */
+  backup?: BackupReport;
+}
+
+/** One finished automatic backup of the self-hosted edition. */
+export interface BackupSummary {
+  at: string;
+  trigger: 'schedule' | 'manual';
+  /** Both databases and all the artwork it needs. */
+  bytes: number;
+  artwork: number;
+  /** Artwork files that were missing or damaged in the studio itself. */
+  missingArtwork: number;
+}
+/** One backup in the list in Settings. */
+export interface BackupEntry extends BackupSummary {
+  /** Its folder's name, made from the time in UTC. */
+  name: string;
+  projects: number;
+  items: number;
+  /** Its list of contents cannot be read; it can only be deleted. */
+  damaged: boolean;
+}
+export interface BackupReport {
+  /** off: no backup folder was ever set up. unmarked: a folder is there, but not the one used before. */
+  state: 'off' | 'ready' | 'missing' | 'unmarked';
+  running: boolean;
+  last: BackupSummary | null;
+  /** Why the latest try failed; null after a success. */
+  lastError: { at: string; message: string } | null;
 }
 
 /** One entry of the workspace change feed. */

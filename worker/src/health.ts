@@ -2,7 +2,7 @@
 // alert emails): a daily scheduled check plus counts of unexpected errors,
 // shown in Settings and, when something needs attention, on the dashboard.
 // Everything stored here is a count or a status, never user content.
-import { json } from './http';
+import { json, notFound } from './http';
 import { now, on } from './api';
 import { purgeExpired } from './trash';
 import { RELEASE } from './monitor';
@@ -78,6 +78,7 @@ async function report(env: Env): Promise<HealthReport> {
     recentChecks: recent,
     errors: ((errors?.results ?? []) as { day: string; kind: string; count: number; last_at: string }[])
       .map((e) => ({ day: e.day, kind: e.kind, count: Number(e.count), lastAt: e.last_at })),
+    ...(env.BACKUPS ? { backup: await env.BACKUPS.report() } : {}),
   };
 }
 
@@ -87,4 +88,22 @@ on('GET', '/health', async (c) => json(await report(c.env)));
 on('POST', '/health/check', async (c) => {
   await runHealthCheck(c.env, 'manual');
   return json(await report(c.env));
+}, { readOnly: true });
+
+/**
+ * Starts a backup and answers at once; the report says when it has ended. With
+ * useFolder the owner confirms that a folder without this studio's mark is right.
+ */
+on('POST', '/health/backup', async (c) => {
+  void backups(c.env).run('manual', c.body.useFolder === true);
+  return json(await report(c.env));
+}, { readOnly: true });
+
+const backups = (env: Env) => { if (!env.BACKUPS) throw notFound(); return env.BACKUPS; };
+
+on('GET', '/health/backups', async (c) => json(await backups(c.env).list()));
+on('GET', '/health/backup-file', (c) => backups(c.env).download(c.url.searchParams.get('name') ?? ''));
+on('POST', '/health/backups/delete', async (c) => {
+  await backups(c.env).remove(String(c.body.name ?? ''));
+  return json(await backups(c.env).list());
 }, { readOnly: true });

@@ -1,5 +1,6 @@
 import { HttpError } from './http';
 import { newId } from '../../shared/ids';
+import type { BackupEntry, BackupReport } from '../../shared/types';
 import { AccessError, accessConfig, accessToken, allowedEmails, teamKeys, verifyAccessToken } from './access';
 
 export interface Env {
@@ -16,6 +17,11 @@ export interface Env {
   OWNER_EMAILS?: string;
   /** The self-hosted edition's own sign-in (selfhost/src/auth.ts). When set, it is the only way in. */
   SIGN_IN?: { identify(request: Request): Promise<{ subject: string; displayName: string } | null> };
+  /** Automatic backups, in the self-hosted edition only (selfhost/src/backup.ts). */
+  BACKUPS?: {
+    report(): Promise<BackupReport>; run(trigger: 'manual', useFolder?: boolean): Promise<void>;
+    list(): Promise<BackupEntry[]>; download(name: string): Promise<Response>; remove(name: string): Promise<void>;
+  };
   /** Optional Workers rate limiter, keyed per user. */
   API_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }

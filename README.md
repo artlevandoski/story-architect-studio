@@ -16,7 +16,7 @@ artwork, notes and tasks together, and pick up right where you left off.
 - **Where you left off**: your last action and next action wait at the top of every project.
 - **Calendar**: events, repeats and reminders, with calendar file (ICS) import and export.
 - **Artwork versions**: replace a picture and keep every earlier one.
-- **Your data stays yours**: one folder on your server, a 30-day Trash, and everything exports to a ZIP you can read.
+- **Your data stays yours**: one folder on your server, nightly backups to another, a 30-day Trash, and everything exports to a ZIP you can read.
 
 It has one owner, protected by a password. There are no accounts to create elsewhere, no ads and no tracking. The optional
 AI Workspace only prepares text for you to copy; it never contacts an AI service.
@@ -51,7 +51,8 @@ There is also a [docker-compose.yml](docker-compose.yml).
 
 - **This is an early release.** It has been installed, updated and restored on one Unraid server. The ARM image and Docker
   Compose have not been tried on a real device yet.
-- **Back up the data folder** to another disk or computer. It is not encrypted.
+- **Turn on automatic backups**: give the studio a second folder (`/backup`) on another disk or computer. Backups are checked
+  and kept for about five weeks. They are not encrypted.
 - **Use HTTPS away from home**, for example with Tailscale or a reverse proxy. Installing it on a phone, offline use and
   device notifications need HTTPS too.
 
