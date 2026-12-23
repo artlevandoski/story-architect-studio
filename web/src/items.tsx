@@ -2,10 +2,12 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useResource, useStudio, useWrite } from './data';
 import { Dialog, Empty, ErrorRetry, Icon, Loading, SaveError } from './ui';
 import { Markdown } from './markdown';
-import { AssetImage } from './media';
+import { api } from './api';
+import { AssetImage, saveBlob } from './media';
+import { artworkFileName } from '../../shared/exportFormat';
 import { TrashButton } from './trash';
 import {
-  APPROVAL_LABELS, ARTWORK_LABELS, DECISION_STATES, ITEM_KIND_LABELS, type Item, type RevisionEntry,
+  APPROVAL_LABELS, ARTWORK_LABELS, DECISION_STATES, ITEM_KIND_LABELS, type AssetInfo, type Item, type RevisionEntry,
 } from '../../shared/types';
 
 export const parseTags = (text: string) => text.split(',').map((t) => t.trim()).filter(Boolean);
@@ -38,6 +40,28 @@ const preview = (body: string, max = 220) => {
   return flat.length > max ? flat.slice(0, max) + '…' : flat;
 };
 
+/** Downloads the original image exactly as it was uploaded, not the preview. */
+export function DownloadImage({ title, asset, version = false }: { title: string; asset: AssetInfo | null; version?: boolean }) {
+  const { ws, toast } = useStudio();
+  const [busy, setBusy] = useState(false);
+  if (!asset || asset.status !== 'ready') return null;
+  const save = async () => {
+    setBusy(true);
+    try {
+      saveBlob(await api.getBlob(`/api/w/${ws}/assets/${asset.id}/original`), artworkFileName(title, asset.version, asset.contentType));
+    } catch (e) {
+      toast('The image could not be downloaded: ' + (e instanceof Error ? e.message : 'unknown error'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" className="btn small" onClick={() => void save()} disabled={busy} title="Download" aria-label={`Download ${title}${version ? `, version ${asset.version}` : ''}`}>
+      <Icon name="download" size={16} /><span className="btn-label"> {busy ? 'Downloading…' : 'Download'}</span>
+    </button>
+  );
+}
+
 /** A card for any item. Artwork shows its thumbnail; links show their host and an external open button. */
 export function ItemCard({ item, children, onOpen, full = false }: { item: Item; children?: ReactNode; onOpen?: () => void; full?: boolean }) {
   return (
@@ -56,7 +80,12 @@ export function ItemCard({ item, children, onOpen, full = false }: { item: Item;
       <LinkOut item={item} />
       {item.body && (full ? <Markdown text={item.body} /> : <p className="muted small">{preview(item.body)}</p>)}
       <Tags tags={item.tags} />
-      {children && <div className="row end wrap">{children}</div>}
+      {(children || item.kind === 'artwork') && (
+        <div className="row end wrap">
+          {item.kind === 'artwork' && <DownloadImage title={item.title} asset={item.asset} />}
+          {children}
+        </div>
+      )}
     </article>
   );
 }
@@ -194,6 +223,7 @@ function ItemViewer({ item, onEdit, onShowTab, tabName }: { item: Item; onEdit: 
       <Tags tags={item.tags} />
       <div className="row wrap">
         <button type="button" className="btn primary" onClick={onEdit} autoFocus><Icon name="edit" size={16} /> Edit</button>
+        {item.kind === 'artwork' && <DownloadImage title={item.title} asset={item.asset} />}
         {onShowTab && tabName && <button type="button" className="btn" onClick={onShowTab}>Show in {tabName}</button>}
       </div>
     </div>

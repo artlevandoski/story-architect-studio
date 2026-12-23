@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { groupProjects, resumeProject, sortProjects } from '../../shared/projectOrder';
+import { projectSections, resumeProject, sortProjects } from '../../shared/projectOrder';
+import { artworkFileName } from '../../shared/exportFormat';
 import type { Project } from '../../shared/types';
 
 const p = (id: string, name: string, over: Partial<Project> = {}): Project => ({
@@ -21,23 +22,37 @@ const list = [
 const names = (l: Project[]) => l.map((x) => x.name);
 
 describe('projects page order', () => {
-  it('pins favorites first, then the most recently used', () => {
-    const { current } = groupProjects(list, 'recent');
-    expect(names(current)).toEqual(['cherry', 'banana', 'Chapter 9', 'Chapter 10', 'Apple']);
+  const grouped = (l: Project[], sort: 'recent' | 'name' = 'recent') => projectSections(l, sort).map((x) => [x.key, names(x.projects)]);
+  it('puts each project in one section, favorites first whatever their status', () => {
+    const more = [...list, p('8', 'Egg', { state: 'on_hold' }), p('9', 'Fig', { state: 'on_hold', favorite: true }), p('10', 'Grape', { state: 'waiting' })];
+    expect(grouped(more, 'name')).toEqual([
+      ['favorite', ['Avocado', 'cherry', 'Fig']],
+      ['active', ['Apple', 'banana', 'Chapter 9', 'Chapter 10', 'Grape']],
+      ['on_hold', ['Egg']],
+      ['completed', ['Date']],
+    ]);
+  });
+  it('sorts by last use and leaves out empty sections', () => {
+    expect(grouped(list)).toEqual([['favorite', ['cherry', 'Avocado']], ['active', ['banana', 'Chapter 9', 'Chapter 10', 'Apple']], ['completed', ['Date']]]);
+    expect(grouped([])).toEqual([]);
   });
   it('sorts A to Z ignoring case and reading numbers as numbers, favorites still first', () => {
     expect(names(sortProjects(list.filter((x) => x.state !== 'completed'), 'name')))
       .toEqual(['cherry', 'Apple', 'banana', 'Chapter 9', 'Chapter 10']);
   });
-  it('keeps completed projects in their own section, favorites first there too', () => {
-    const { completed } = groupProjects(list, 'name');
-    expect(names(completed)).toEqual(['Avocado', 'Date']);
-    expect(names(groupProjects(list, 'recent').completed)).toEqual(['Avocado', 'Date']);
-  });
-
   it('resumes the unfinished project used most recently, favorite or not', () => {
     expect(resumeProject(list)?.name).toBe('banana');
     expect(resumeProject(list.filter((x) => x.name !== 'banana'))?.name).toBe('Chapter 9');
     expect(resumeProject(list.filter((x) => x.state === 'completed'))).toBeUndefined();
+  });
+});
+
+describe('downloaded image names', () => {
+  it('uses the title and version, without what file systems refuse', () => {
+    expect(artworkFileName('Cover art', 2, 'image/jpeg')).toBe('Cover art-v2.jpg');
+    expect(artworkFileName('scan.PNG', 1, 'image/png')).toBe('scan-v1.png');
+    expect(artworkFileName('../a: "b" / c?', 1, 'image/webp')).toBe('a b c-v1.webp');
+    expect(artworkFileName('Été 🌙', 1, 'image/gif')).toBe('Été 🌙-v1.gif');
+    expect(artworkFileName('...', 1, 'image/png')).toBe('artwork-v1.png');
   });
 });

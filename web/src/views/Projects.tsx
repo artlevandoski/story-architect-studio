@@ -5,9 +5,10 @@ import { Dialog, Empty, ErrorRetry, Icon, Loading, ProjectArt } from '../ui';
 import { ProjectForm } from '../forms';
 import { PROJECT_STATES, PROJECT_STATE_LABELS, type Project } from '../../../shared/types';
 import { AssetImage } from '../media';
-import { groupProjects, PROJECT_SORTS, resumeProject, type ProjectSort } from '../../../shared/projectOrder';
+import { PROJECT_SORTS, projectSections, resumeProject, type ProjectSection, type ProjectSort, type SectionKey } from '../../../shared/projectOrder';
 
 const SORT_KEY = 'sas.projectSort';
+const COLLAPSED_KEY = 'sas.projectSectionsCollapsed';
 
 function FavoriteMark() {
   return <span className="fav-mark" title="Favorite"><Icon name="star" size={18} /><span className="sr-only">Favorite</span></span>;
@@ -54,6 +55,23 @@ function ProjectTable({ list }: { list: Project[] }) {
   );
 }
 
+/** A heading that opens and closes its projects. */
+function Section({ section, open, onToggle, layout }: { section: ProjectSection; open: boolean; onToggle: () => void; layout: 'gallery' | 'list' }) {
+  const id = `projects-${section.key}`;
+  return (
+    <section className="project-section" aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`}>
+        <button type="button" className="section-toggle" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+          <Icon name="right" size={18} /> <span>{section.label} <span className="muted small">({section.projects.length})</span></span>
+        </button>
+      </h2>
+      <div id={id} hidden={!open}>
+        {open && (layout === 'gallery' ? <Gallery list={section.projects} /> : <ProjectTable list={section.projects} />)}
+      </div>
+    </section>
+  );
+}
+
 export function ProjectsView() {
   const { search, navigate } = useRoute();
   const projects = useResource<Project[]>('/projects');
@@ -66,9 +84,22 @@ export function ProjectsView() {
   const setSort = (v: ProjectSort) => { setSortState(v); localStorage.setItem(SORT_KEY, v); };
 
   const matching = (projects.data ?? []).filter((p) => filter === 'all' || (filter === 'favorite' ? p.favorite : p.state === filter));
-  const { current, completed } = groupProjects(matching, sort);
+  const sections = projectSections(matching, sort);
+
+  // Which sections are closed is remembered on this device. A filter starts with
+  // everything open, so what it finds is never hidden, and leaves that alone.
+  const [closed, setClosedState] = useState<string[]>(() => (localStorage.getItem(COLLAPSED_KEY) ?? '').split(',').filter(Boolean));
+  const [closedInFilter, setClosedInFilter] = useState<string[]>([]);
+  const shut = filter === 'all' ? closed : closedInFilter;
+  const setShut = (keys: string[]) => {
+    if (filter !== 'all') { setClosedInFilter(keys); return; }
+    setClosedState(keys);
+    localStorage.setItem(COLLAPSED_KEY, keys.join(','));
+  };
+  const toggle = (key: SectionKey) => setShut(shut.includes(key) ? shut.filter((k) => k !== key) : [...shut, key]);
+  const allShut = sections.every((s) => shut.includes(s.key));
   // The banner shows the same project as Resume on the dashboard: the unfinished one used most recently, favorite or not.
-  const hero = resumeProject(current);
+  const hero = resumeProject(matching);
 
   return (
     <div className="page">
@@ -79,7 +110,7 @@ export function ProjectsView() {
 
       <div className="toolbar">
         <label className="field inline">Show
-          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <select value={filter} onChange={(e) => { setFilter(e.target.value); setClosedInFilter([]); }}>
             <option value="all">All projects</option>
             <option value="favorite">Favorites</option>
             {PROJECT_STATES.map((s) => <option key={s} value={s}>{PROJECT_STATE_LABELS[s]}</option>)}
@@ -94,6 +125,9 @@ export function ProjectsView() {
           <button type="button" aria-pressed={layout === 'gallery'} onClick={() => setLayout('gallery')}>Gallery</button>
           <button type="button" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}>List</button>
         </div>
+        {sections.length > 0 && (
+          <button type="button" className="btn" onClick={() => setShut(allShut ? [] : sections.map((s) => s.key))}>{allShut ? 'Expand all' : 'Collapse all'}</button>
+        )}
       </div>
 
       {projects.error ? <ErrorRetry error={projects.error} onRetry={projects.reload} what="projects" /> :
@@ -105,28 +139,17 @@ export function ProjectsView() {
           </Empty>
         ) : matching.length === 0 ? <Empty>No projects match this filter.</Empty> : (
           <>
-            {current.length > 0 && (layout === 'gallery' ? (
-              <>
-                {hero && (
-                  <Link to={`/projects/${hero.id}`} className="hero" style={{ ['--pc' as string]: hero.color }}>
-                    <span className="hero-body">
-                      <span className="hero-name">{hero.name}{hero.favorite && <> <FavoriteMark /></>}</span>
-                      <span className="hero-next clamp">{hero.nextAction || `${hero.type} · ${PROJECT_STATE_LABELS[hero.state]}`}</span>
-                      <span className="btn primary"><Icon name="play" /> Resume</span>
-                    </span>
-                    {hero.logoAssetId && <AssetImage assetId={hero.logoAssetId} alt="" className="hero-logo" />}
-                  </Link>
-                )}
-                <Gallery list={current.filter((p) => p.id !== hero?.id)} />
-              </>
-            ) : <ProjectTable list={current} />)}
-
-            {completed.length > 0 && (
-              <section className="completed-projects" aria-labelledby="completed-h">
-                <h2 id="completed-h">Completed projects <span className="muted small">({completed.length})</span></h2>
-                {layout === 'gallery' ? <Gallery list={completed} /> : <ProjectTable list={completed} />}
-              </section>
+            {layout === 'gallery' && hero && (
+              <Link to={`/projects/${hero.id}`} className="hero" style={{ ['--pc' as string]: hero.color }}>
+                <span className="hero-body">
+                  <span className="hero-name">{hero.name}{hero.favorite && <> <FavoriteMark /></>}</span>
+                  <span className="hero-next clamp">{hero.nextAction || `${hero.type} · ${PROJECT_STATE_LABELS[hero.state]}`}</span>
+                  <span className="btn primary"><Icon name="play" /> Resume</span>
+                </span>
+                {hero.logoAssetId && <AssetImage assetId={hero.logoAssetId} alt="" className="hero-logo" />}
+              </Link>
             )}
+            {sections.map((x) => <Section key={x.key} section={x} layout={layout} open={!shut.includes(x.key)} onToggle={() => toggle(x.key)} />)}
           </>
         )}
 

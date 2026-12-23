@@ -83,6 +83,14 @@ export function slug(text: string, fallback = 'untitled'): string {
   return s || fallback;
 }
 
+/** The name a single downloaded picture gets: its title and version, without characters that file systems refuse. */
+export function artworkFileName(title: string, version: number, contentType: string): string {
+  const ext = EXT[contentType] ?? 'bin';
+  const name = title.replace(/\.(png|jpe?g|webp|gif)$/i, '').replace(/[\\/:*?"<>|\p{C}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const short = [...name].slice(0, 80).join('').replace(/^[. ]+|[. ]+$/g, '');
+  return `${short || 'artwork'}-v${version}.${ext}`;
+}
+
 const EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
 
 /** Archive paths for each project folder and artwork original, unique and stable for one export. */

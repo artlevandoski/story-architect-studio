@@ -519,8 +519,11 @@ a.backup-file:hover strong { text-decoration: underline; }
 .tile-text .tile-name { margin-top: 0; }
 .fav-mark { display: inline-flex; flex: none; color: var(--amber); vertical-align: middle; }
 .fav-mark svg { fill: currentColor; }
-.completed-projects { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); }
-.completed-projects h2 { margin: 0 0 14px; }
+.project-section { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.project-section h2 { margin: 0 0 10px; }
+.section-toggle { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; min-height: var(--touch); padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.section-toggle .icon { flex: none; }
+.section-toggle[aria-expanded='true'] .icon { transform: rotate(90deg); }
 
 /* Project Type menu: the color follows the type */
 .type-field { display: grid; gap: 6px; align-content: start; }

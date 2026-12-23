@@ -3,7 +3,7 @@ import { useResource, useStudio, useWrite } from '../data';
 import { Dialog, Empty, ErrorRetry, Icon, Loading, SaveError } from '../ui';
 import { ArtworkForm, EntryForm, JournalEditForm, LinkForm, SessionForm } from '../forms';
 import { useMoveToTrash } from '../trash';
-import { EditButtons, ItemCard, Tags, Approval, useItemDialogs } from '../items';
+import { DownloadImage, EditButtons, ItemCard, Tags, Approval, useItemDialogs } from '../items';
 import { Markdown } from '../markdown';
 import { ArtworkUpload, AssetImage, checkImageFile, prepareImage, uploadErrorText } from '../media';
 import { newId } from '../../../shared/ids';
@@ -162,6 +162,7 @@ function ArtworkViewer({ project, item, onEdit }: { project: Project; item: Item
       <Tags tags={item.tags} />
       <div className="row wrap">
         <button type="button" className="btn small" onClick={onEdit}><Icon name="edit" size={16} /> Edit details</button>
+        <DownloadImage title={item.title} asset={item.asset} />
         <button type="button" className="btn small" onClick={setCover} disabled={cover.pending} aria-pressed={isCover}>{isCover ? 'Remove as cover' : 'Use as cover'}</button>
         <label className="btn small file-btn">
           <Icon name="upload" size={16} /> Replace image
@@ -181,8 +182,11 @@ function ArtworkViewer({ project, item, onEdit }: { project: Project; item: Item
             <li key={v.id}>
               <AssetImage assetId={v.status === 'ready' ? v.id : null} alt={`Version ${v.version}`} />
               <span>Version {v.version}<br /><span className="muted small">{new Date(v.createdAt).toLocaleDateString()}{v.status === 'pending' ? ' · upload not finished' : ''}</span></span>
-              {item.asset?.id === v.id ? <span className="pill">Shown</span>
-                : v.status === 'ready' && <button type="button" className="btn small" onClick={() => showVersion(v)} disabled={show.pending}>Show this version</button>}
+              <div className="row tight wrap">
+                {item.asset?.id === v.id ? <span className="pill">Shown</span>
+                  : v.status === 'ready' && <button type="button" className="btn small" onClick={() => showVersion(v)} disabled={show.pending}>Show this version</button>}
+                <DownloadImage title={item.title} asset={v} version />
+              </div>
             </li>
           ))}
         </ul>

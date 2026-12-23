@@ -151,5 +151,14 @@ export function AssetImage({ assetId, alt, part = 'thumb', className = '' }: { a
   return <img src={url} alt={alt} className={'asset-img ' + className} loading="lazy" decoding="async" />;
 }
 
+/** Saves a file from the browser under the given name. */
+export function saveBlob(blob: Blob, name: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+
 export const uploadErrorText = (e: unknown) =>
   e instanceof ApiFailure ? e.message : e instanceof Error ? e.message : 'The upload failed.';
