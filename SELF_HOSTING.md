@@ -143,6 +143,20 @@ This works with a note from any AI, and the studio never contacts one. The note 
 3. Check the changes. Untick or edit anything you do not want, then press **Add to** your project.
 4. If something looks wrong, press **Undo** before you close the window.
 
+## Connect Claude Code
+
+A connected AI reads a project's current state when you start a session with it, including what you decided and answered since the last one, and sends its note back for you to review. This is off until you turn it on.
+
+1. Open **Settings → AI connections** and tick **Allow AI connections**.
+2. Press **Connect an AI**, choose what it can read, and press **Create the connection**.
+3. Run the command it shows, once, in a terminal on the computer where you use Claude Code. The key in it opens your projects, so keep it private.
+4. In a new Claude Code session, say "Start a studio session on" and the project's name. When you finish, say "End the studio session".
+5. The note waits on the Dashboard and in the project. Press **Review**, then add it.
+
+You can work on several projects at once, each in its own Claude Code session. **Disconnect** in Settings stops a connection at once. Backups leave connections out, so after a restore, connect again. What the AI reads goes to the company behind it.
+
+Open the studio over HTTPS, or only on a home network you trust, when you create and use a connection: over plain HTTP the key can be read by others on the same network.
+
 ## Reaching it away from home
 
 Plain HTTP is for your home network only. Installing the studio on a phone, opening it offline and device notifications all need HTTPS. Use one of these:

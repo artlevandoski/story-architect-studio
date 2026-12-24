@@ -7,7 +7,7 @@ import { cleanType, typeColor } from '../../shared/projectTypes';
 import { on, s, toStanding, type Row } from './api';
 import {
   EXPORT_FORMAT, EXPORT_SCHEMA, EXPORT_VERSION,
-  type ExportAsset, type ExportData, type ExportEvent, type ExportItem, type ExportJournal, type ExportProject, type ExportQuestion,
+  type ExportAiNote, type ExportAsset, type ExportData, type ExportEvent, type ExportItem, type ExportJournal, type ExportProject, type ExportQuestion,
 } from '../../shared/exportFormat';
 
 const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -18,7 +18,7 @@ on('GET', '/export', async (c) => {
   const ws = c.ws;
   const withPrivate = c.url.searchParams.get('privateLinks') === '1';
   const live = (alias: string) => `${alias}.workspace_id = ? AND ${alias}.deleted_at IS NULL`;
-  const [wsRow, projects, items, pins, tasks, occ, events, journal, questions, assets] = await db.batch([
+  const [wsRow, projects, items, pins, tasks, occ, events, journal, questions, aiNotes, assets] = await db.batch([
     db.prepare('SELECT id, name FROM workspaces WHERE id = ?').bind(ws),
     db.prepare(`SELECT * FROM projects p WHERE ${live('p')} ORDER BY p.created_at`).bind(ws),
     db.prepare(`SELECT i.*, l.url AS link_url, l.private AS link_private,
@@ -34,6 +34,7 @@ on('GET', '/export', async (c) => {
     db.prepare(`SELECT j.*, u.display_name AS author_name FROM journal_entries j JOIN users u ON u.id = j.author_id
       WHERE ${live('j')} ORDER BY j.created_at`).bind(ws),
     db.prepare(`SELECT * FROM questions q WHERE ${live('q')} ORDER BY q.created_at`).bind(ws),
+    db.prepare("SELECT * FROM ai_sessions WHERE workspace_id = ? AND status = 'waiting' ORDER BY sent_at").bind(ws),
     db.prepare(`SELECT * FROM assets a WHERE ${live('a')} AND a.status = 'ready' ORDER BY a.item_id, a.version`).bind(ws),
   ]);
   const rows = (r: D1Result | undefined) => (r?.results ?? []) as Row[];
@@ -97,6 +98,10 @@ on('GET', '/export', async (c) => {
     questions: rows(questions).filter((r) => projectIds.has(String(r.project_id))).map((r): ExportQuestion => ({
       id: String(r.id), projectId: String(r.project_id), question: String(r.question), status: String(r.status), answer: s(r.answer),
       askedBy: s(r.asked_by), answeredAt: s(r.answered_at), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
+    })),
+    aiNotes: rows(aiNotes).filter((r) => projectIds.has(String(r.project_id))).map((r): ExportAiNote => ({
+      id: String(r.id), projectId: String(r.project_id), aiName: String(r.ai_name), note: String(r.note), startedAt: s(r.started_at), sentAt: String(r.sent_at),
+      createdAt: String(r.created_at), updatedAt: String(r.updated_at),
     })),
     assets: rows(assets).filter((r) => itemIds.has(String(r.item_id))).map((r): ExportAsset => ({
       id: String(r.id), itemId: String(r.item_id), version: Number(r.version), contentType: String(r.content_type),

@@ -5,6 +5,7 @@ import { Backups } from '../backups';
 import { AboutStudio, DataLocation, StudioHealth } from '../health';
 import { ProfilePictureSettings } from '../avatar';
 import { ReminderSettings } from '../reminders';
+import { AiConnections } from '../aiConnections';
 import { DeviceSettings } from '../sync';
 import { useResource, useStudio } from '../data';
 import { Link, useRoute } from '../router';
@@ -125,6 +126,7 @@ export function SettingsView() {
       <ProfilePictureSettings />
       <StudioHealth />
       <Backups />
+      <AiConnections />
       <DeviceSettings />
       <ReminderSettings />
       <section className="card stack">

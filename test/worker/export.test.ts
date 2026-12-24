@@ -117,7 +117,7 @@ describe('export and import', () => {
     const a = await client('tester-a');
     const s = await stock(a);
     const d = await exportOf(a);
-    expect(d.version).toBe(2);
+    expect(d.version).toBe(3);
     expect(d.items.some((i) => i.id === s.goneId)).toBe(false);
     expect(d.privateLinksOmitted).toBeGreaterThanOrEqual(1);
     expect(d.items.some((i) => i.title === 'Private draft')).toBe(false);
@@ -150,7 +150,7 @@ describe('export and import', () => {
     const subset: ExportData = {
       ...back,
       projects: pick(back.projects, ids), items: pick(back.items, ids), pins: pick(back.pins, ids), tasks: pick(back.tasks, ids),
-      taskOccurrences: pick(back.taskOccurrences, ids), events: pick(back.events, ids), journal: pick(back.journal, ids), questions: pick(back.questions, ids),
+      taskOccurrences: pick(back.taskOccurrences, ids), events: pick(back.events, ids), journal: pick(back.journal, ids), questions: pick(back.questions, ids), aiNotes: pick(back.aiNotes, ids),
       assets: pick(back.assets, ids), privateLinksOmitted: d.privateLinksOmitted,
     };
     const strip = (x: ExportData) => {

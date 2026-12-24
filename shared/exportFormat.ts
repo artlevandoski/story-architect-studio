@@ -7,12 +7,13 @@
 // Version 2 (schema 13) adds questions, next steps, where things stand, AI
 // details, task types and who made a decision. An older studio would drop them
 // without a word, so it must refuse the file.
+// Version 3 (schema 14) adds notes from connected AIs that wait for review.
 
 import { listLines, splitNextAction } from './nextAction';
 import type { Standing } from './types';
 
 export const EXPORT_FORMAT = 'story-architect-studio-export';
-export const EXPORT_VERSION = 2;
+export const EXPORT_VERSION = 3;
 
 export interface ExportProject {
   id: string; name: string; type: string; color: string; state: string; favorite: boolean; nextAction: string | null;
@@ -59,6 +60,10 @@ export interface ExportQuestion {
   id: string; projectId: string; question: string; status: string; answer: string | null; askedBy: string | null;
   answeredAt: string | null; createdAt: string; updatedAt: string;
 }
+/** Sent by a connected AI and not reviewed yet. Added ones are in the journal. */
+export interface ExportAiNote {
+  id: string; projectId: string; aiName: string; note: string; startedAt: string | null; sentAt: string; createdAt: string; updatedAt: string;
+}
 export interface ExportAsset {
   id: string; itemId: string; version: number; contentType: string; bytes: number; digest: string;
   width: number | null; height: number | null; createdAt: string;
@@ -85,15 +90,17 @@ export interface ExportData {
   journal: ExportJournal[];
   /** Added in version 2; read as empty from older exports. */
   questions: ExportQuestion[];
+  /** Added in version 3; read as empty from older exports. */
+  aiNotes: ExportAiNote[];
   assets: ExportAsset[];
 }
 
-export const EXPORT_SCHEMA = 13;
+export const EXPORT_SCHEMA = 14;
 
-export function exportCounts(d: Pick<ExportData, 'projects' | 'items' | 'tasks' | 'events' | 'journal' | 'questions' | 'assets'>) {
+export function exportCounts(d: Pick<ExportData, 'projects' | 'items' | 'tasks' | 'events' | 'journal' | 'questions' | 'aiNotes' | 'assets'>) {
   return {
     projects: d.projects.length, items: d.items.filter((i) => i.kind !== 'task').length, tasks: d.tasks.length,
-    events: d.events.length, journal: d.journal.length, questions: d.questions.length, artwork: d.assets.length,
+    events: d.events.length, journal: d.journal.length, questions: d.questions.length, aiNotes: d.aiNotes.length, artwork: d.assets.length,
   };
 }
 
@@ -283,12 +290,14 @@ export function parseExport(json: unknown): ExportData {
   }
   if (d.questions === undefined && d.version < 2) d.questions = [];
   if (!Array.isArray(d.questions)) throw new ExportFormatError('export.json is missing questions.');
+  if (d.aiNotes === undefined && d.version < 3) d.aiNotes = [];
+  if (!Array.isArray(d.aiNotes)) throw new ExportFormatError('export.json is missing aiNotes.');
   return d as ExportData;
 }
 
 // ---------- import plan ----------
 
-export type RestoreKind = 'projects' | 'items' | 'tasks' | 'events' | 'pins' | 'journal' | 'questions' | 'assets';
+export type RestoreKind = 'projects' | 'items' | 'tasks' | 'events' | 'pins' | 'journal' | 'questions' | 'aiNotes' | 'assets';
 export interface RestoreStep { kind: RestoreKind | 'links'; records: Record<string, unknown>[] }
 
 /** IDs per kind, for asking the studio which records already exist. */
@@ -296,7 +305,7 @@ export function restoreIds(d: ExportData): Record<RestoreKind, string[]> {
   return {
     projects: d.projects.map((p) => p.id), items: d.items.map((i) => i.id), tasks: d.tasks.map((t) => t.itemId),
     events: d.events.map((e) => e.id), pins: d.pins.map((p) => p.id), journal: d.journal.map((j) => j.id),
-    questions: d.questions.map((q) => q.id),
+    questions: d.questions.map((q) => q.id), aiNotes: d.aiNotes.map((x) => x.id),
     assets: d.assets.map((a) => a.id),
   };
 }
@@ -335,6 +344,7 @@ export function restoreSteps(d: ExportData, size = 200): RestoreStep[] {
   add('pins', d.pins.map((p) => ({ ...p })));
   add('journal', d.journal.map((j) => ({ ...j })));
   add('questions', d.questions.map((q) => ({ ...q })));
+  add('aiNotes', d.aiNotes.map((x) => ({ ...x })));
   const itemIds = new Set(d.items.map((i) => i.id));
   add('links', [
     ...d.items.filter((i) => i.sourceItemId && itemIds.has(i.sourceItemId)).map((i) => ({ itemId: i.id, sourceItemId: i.sourceItemId })),

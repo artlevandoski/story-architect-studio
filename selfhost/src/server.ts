@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import worker from '../../worker/src/index';
 import { refuseCrossSite } from '../../worker/src/api';
 import { runHealthCheck } from '../../worker/src/health';
-import { errorResponse, HttpError } from '../../worker/src/http';
+import { errorResponse, HttpError, json, notFound, readJson } from '../../worker/src/http';
 import type { Env } from '../../worker/src/identity';
 import { OwnerSignIn } from './auth';
 import { Backups } from './backup';
@@ -17,6 +17,7 @@ import { FileStore } from './files';
 import { RateLimiter } from './limiter';
 import { dailyCopy, migrate } from './migrate';
 import { finishRestore } from './restore';
+import { handleMcp } from './mcp';
 import { daily } from './schedule';
 
 export interface Options { data: string; client: string; migrations: string; backups?: string }
@@ -24,6 +25,10 @@ export interface Options { data: string; client: string; migrations: string; bac
 // Larger than the largest artwork original; the API checks each kind of request more tightly.
 const MAX_BODY = 32 * 1024 * 1024;
 const MAX_AUTH_BODY = 4000;
+/** AI settings and an app's registration. A note itself may be longer. */
+const MAX_AI_BODY = 40_000, MAX_MCP_BODY = 1_500_000;
+/** Web apps that may name themselves as the Origin of an AI request. Others are refused; a server sends none. */
+const AI_ORIGINS = new Set(['https://claude.ai', 'https://claude.com', 'https://chatgpt.com', 'https://gemini.google.com']);
 const TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json',
@@ -100,6 +105,7 @@ export class Studio {
   readonly env: Env;
   readonly server: Server;
   readonly backups: Backups;
+  private aiLimiter = new RateLimiter(120);
   private files: Map<string, string>;
   private copies: string;
   private stopDaily: () => void = () => undefined;
@@ -156,6 +162,7 @@ export class Studio {
         return;
       }
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await this.api(req, res, url);
+      if (url.pathname === '/mcp' || url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/.well-known/oauth-') || url.pathname === '/.well-known/openid-configuration') return await this.ai(req, res, url.pathname);
       this.page(req, res, url.pathname);
     } catch (e) {
       if (!(e instanceof HttpError) && !res.destroyed) console.error('request_failed', e instanceof Error ? e.name : 'unknown');
@@ -172,17 +179,83 @@ export class Studio {
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
     const auth = url.pathname.startsWith('/api/auth/');
+    const ai = url.pathname === '/api/ai' || url.pathname.startsWith('/api/ai/');
     // Without a sign-in nobody gets to send a large body.
     if (isWrite && !auth && !(await this.signIn.identify(new Request(url, { headers })))) {
       throw new HttpError(401, 'unauthenticated', 'Sign in to use the studio.');
     }
-    const body = isWrite ? await readBody(req, auth ? MAX_AUTH_BODY : MAX_BODY) : undefined;
+    const body = isWrite ? await readBody(req, auth ? MAX_AUTH_BODY : ai ? MAX_AI_BODY : MAX_BODY) : undefined;
     const request = new Request(url, { method, headers, body });
     if (auth) {
       if (isWrite) refuseCrossSite(request, url);
       return send(res, await this.signIn.handle(request, req.socket.remoteAddress ?? ''), false, null);
     }
+    if (ai) {
+      if (isWrite) refuseCrossSite(request, url);
+      else if (!(await this.signIn.identify(request))) throw new HttpError(401, 'unauthenticated', 'Sign in to use the studio.');
+      return send(res, this.signIn.ai.manage(method, url.pathname, isWrite ? await readJson(request, MAX_AI_BODY) : {}, url.searchParams), false, null);
+    }
     return send(res, await worker.fetch(request, this.env), method === 'HEAD', this.signIn.renewal(request));
+  }
+
+  /**
+   * Everything a connected AI or its app can reach. The owner's cookie means
+   * nothing here, and while AI connections are off all of it is "not found".
+   */
+  private async ai(req: IncomingMessage, res: ServerResponse, path: string) {
+    const access = this.signIn.ai;
+    const address = access.address;
+    if (!address) throw notFound();
+    const { origin } = req.headers;
+    if (origin && origin !== address && !AI_ORIGINS.has(origin)) throw new HttpError(403, 'forbidden_origin', 'This address may not use the studio.');
+    const reply = (r: Response) => send(res, r, req.method === 'HEAD', null);
+    const limit = async (key: string) => {
+      if (!(await this.aiLimiter.limit({ key })).success) throw new HttpError(429, 'rate_limited', 'Too many requests. Wait a minute and try again.');
+    };
+
+    if (path === '/mcp') {
+      const who = access.identify(req.headers.authorization);
+      if (!who) {
+        res.setHeader('connection', 'close');
+        return reply(json({ error: 'invalid_token' }, 401, { 'www-authenticate': `Bearer resource_metadata="${address}/.well-known/oauth-protected-resource/mcp", scope="studio"` }));
+      }
+      if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }).end(); return; }
+      await limit(who.id);
+      let message: unknown;
+      try { message = JSON.parse(new TextDecoder().decode(await readBody(req, MAX_MCP_BODY))); } catch (e) {
+        if (e instanceof HttpError) throw e;
+        return reply(json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400));
+      }
+      return reply(await handleMcp(message, new Headers(Object.entries(req.headers).filter((h): h is [string, string] => typeof h[1] === 'string')), who, await this.asOwner()));
+    }
+
+    await limit(`oauth ${req.socket.remoteAddress}`);
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const found = access.metadata(path);
+      if (!found) throw notFound();
+      return reply(found);
+    }
+    if (req.method !== 'POST' || !['/oauth/register', '/oauth/token'].includes(path)) throw notFound();
+    const body = new TextDecoder().decode(await readBody(req, MAX_AI_BODY));
+    if (path === '/oauth/token') return reply(access.exchange(new URLSearchParams(body), req.headers.authorization));
+    let app: unknown;
+    try { app = JSON.parse(body); } catch { app = null; }
+    return reply(access.register(app && typeof app === 'object' ? app as Record<string, unknown> : {}));
+  }
+
+  /** Reads for a connected AI go through the same API as the owner's own screens. */
+  private async asOwner() {
+    const displayName = this.signIn.ownerName;
+    if (!displayName) throw new HttpError(503, 'needs_setup', 'The studio has no owner yet.');
+    const env: Env = { ...this.env, SIGN_IN: { identify: async () => ({ subject: 'owner', displayName }) } };
+    const get = async <T>(path: string): Promise<T | null> => {
+      const r = await worker.fetch(new Request(`http://studio.internal${path}`, { headers: { 'x-time-zone': Intl.DateTimeFormat().resolvedOptions().timeZone } }), env);
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`read ${r.status}`);
+      return await r.json() as T;
+    };
+    const ws = (await get<{ workspaces: { id: string }[] }>('/api/session'))!.workspaces[0]!.id;
+    return { db: this.env.DB, ws, read: <T>(path: string) => get<T>(`/api/w/${ws}${path}`) };
   }
 
   private page(req: IncomingMessage, res: ServerResponse, path: string) {

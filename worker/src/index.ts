@@ -3,6 +3,7 @@ import { handleApi } from './api';
 import './studio';
 import './questions';
 import './notes';
+import './aiSessions';
 import './media';
 import './importer';
 import './calendar';

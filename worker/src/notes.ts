@@ -6,6 +6,7 @@ import {
   createTaskStatements, dayZone, id, lastSessionOf, nextActionFields, now, on, oneOf, pastDate, projectOrThrow, standingField, str, write, type Row,
 } from './api';
 import { onlyIf } from './mutations';
+import { waitingSession } from './aiSessions';
 import { JOURNAL_BODY, noteField } from './studio';
 import { ID_RE, newId } from '../../shared/ids';
 import { workDay } from '../../shared/journal';
@@ -73,7 +74,9 @@ function rows(body: Row, key: string): Row[] {
  * Saves a reviewed note. The review's version must still be the project's:
  * otherwise nothing is saved and the page shows the review again. A session
  * older than the latest one never changes the project itself. The timer is
- * left alone. kind 'entry' keeps a note without a summary as a plain entry.
+ * left alone, except for a note a connected AI sent at the end of its session:
+ * that ends the timed session too, unless another AI is still at work.
+ * kind 'entry' keeps a note without a summary as a plain entry.
  */
 on('POST', '/projects/:id/notes', (c) => write(c, 'note.add', async () => {
   const db = c.env.DB;
@@ -92,23 +95,35 @@ on('POST', '/projects/:id/notes', (c) => write(c, 'note.add', async () => {
   const again = await duplicateOf(db, c.ws, project.id, note, body, workDate);
   if (again) throw new HttpError(409, 'duplicate_note', 'This note was already added.', again);
 
+  const aiSessionId = id(c.body, 'aiSessionId', false) ?? null;
+  const from = aiSessionId ? await waitingSession(db, c.ws, aiSessionId, project.id) : null;
+
   const t = now();
   const entryId = id(c.body, 'id')!;
   // A plain entry that fits in the journal needs no second copy of its text.
   const fullNote = !session && sameNote(note) === sameNote(body) ? null : note;
   const statements = [db.prepare(
-    `INSERT INTO journal_entries (workspace_id, id, project_id, author_id, kind, body, next_action, work_date, ai_name, commit_ref, full_note, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(c.ws, entryId, project.id, c.userId, session ? 'session' : 'entry', body, journalNext, workDate, aiName, commit, fullNote, t, t)];
+    `INSERT INTO journal_entries (workspace_id, id, project_id, author_id, kind, body, next_action, duration_min, work_date, ai_name, commit_ref, full_note, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(c.ws, entryId, project.id, c.userId, session ? 'session' : 'entry', body, journalNext, session && from ? from.minutes : null, workDate, aiName, commit, fullNote, t, t)];
   const saved: NoteSaved = { entryId, projectRevision: null, tasks: [], questions: [], items: [], finished: [] };
+  if (aiSessionId) {
+    saved.aiSessionId = aiSessionId;
+    statements.push(db.prepare("UPDATE ai_sessions SET status = 'added', entry_id = ?, updated_at = ? WHERE workspace_id = ? AND id = ?").bind(entryId, t, c.ws, aiSessionId));
+  }
 
   if (session) {
     const zone = dayZone(c.request.headers.get('x-time-zone'));
     const latest = await lastSessionOf(db, c.ws, project.id, zone);
+    const older = !!latest && workDate! < workDay(latest, zone);
+    if (from && !older && !from.othersRunning && project.sessionStartedAt) {
+      saved.timer = project.sessionStartedAt;
+      statements.push(db.prepare('UPDATE projects SET session_started_at = NULL WHERE workspace_id = ? AND id = ?').bind(c.ws, project.id));
+    }
     const lastAction = str(c.body, 'lastAction', { max: MAX_LAST_ACTION_LENGTH, allowEmpty: true }) || null;
     const planned = nextActionFields(c.body);
     const standing = standingField(c.body);
-    if ((lastAction || planned?.nextAction || standing) && !(latest && workDate! < workDay(latest, zone))) {
+    if ((lastAction || planned?.nextAction || standing) && !older) {
       saved.projectRevision = project.revision + 1;
       const next = planned?.nextAction ? planned : project;
       const stands = standing ?? project.standing;
@@ -202,6 +217,9 @@ on('POST', '/projects/:id/notes/undo', (c) => write(c, 'note.undo', async () => 
   const after = c.body.projectRevision;
   if (after !== null && (typeof after !== 'number' || !Number.isInteger(after))) throw badRequest('projectRevision is not valid.');
 
+  const aiSessionId = id(c.body, 'aiSessionId', false) ?? null;
+  const timer = typeof c.body.timer === 'string' && Date.parse(c.body.timer) <= Date.now() ? new Date(c.body.timer).toISOString() : null;
+
   const conditions: string[] = [];
   const binds: unknown[] = [];
   const need = (sql: string, ...b: unknown[]) => { conditions.push(sql); binds.push(...b); };
@@ -227,6 +245,12 @@ on('POST', '/projects/:id/notes/undo', (c) => write(c, 'note.undo', async () => 
     db.prepare(`UPDATE tasks SET completed_at = NULL, updated_at = ?, revision = revision + 1 WHERE workspace_id = ? AND item_id ${IN}`)
       .bind(t, c.ws, JSON.stringify(finished.map((f) => f.id))),
   ];
+  if (aiSessionId) {
+    need("(SELECT COUNT(*) FROM ai_sessions WHERE workspace_id = ? AND id = ? AND status = 'added' AND entry_id = ?) = 1", c.ws, aiSessionId, entryId);
+    // Back to waiting for review. A timer started since is newer and stays.
+    statements.push(db.prepare("UPDATE ai_sessions SET status = 'waiting', entry_id = NULL, updated_at = ? WHERE workspace_id = ? AND id = ?").bind(t, c.ws, aiSessionId));
+    if (timer) statements.push(db.prepare('UPDATE projects SET session_started_at = ? WHERE workspace_id = ? AND id = ? AND session_started_at IS NULL').bind(timer, c.ws, project.id));
+  }
   if (after !== null) {
     need('(SELECT revision FROM projects WHERE workspace_id = ? AND id = ?) = ?', c.ws, project.id, after);
     const row = await db.prepare(

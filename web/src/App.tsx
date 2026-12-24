@@ -20,6 +20,7 @@ import { AiView, useAiVisible } from './views/Ai';
 import { SearchBox, SearchView } from './views/Search';
 import { ReminderTray } from './reminders';
 import { TrashView } from './trash';
+import { ConnectAi } from './aiConnections';
 import { footerText } from './health';
 import { DeviceChoice, SyncEngine, SyncStatus } from './sync';
 
@@ -137,6 +138,7 @@ function Shell() {
   else if (path === '/ai') view = <AiView />;
   else if (path === '/search') view = <SearchView />;
   else if (path === '/trash') view = <TrashView />;
+  else if (path === '/connect-ai') view = <ConnectAi />;
   else view = <div className="state"><h1>Page not found</h1><Link to="/" className="btn">Go to Dashboard</Link></div>;
 
   return (

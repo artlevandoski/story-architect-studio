@@ -279,6 +279,7 @@ async function purgePlan(db: D1Database, ws: string, entity: Entity, entityId: s
     statements.push(
       del('journal_entries', 'project_id = ?', [entityId]),
       del('questions', 'project_id = ?', [entityId]),
+      del('ai_sessions', 'project_id = ?', [entityId]),
       del('trash', `project_id = ? OR (entity = 'project' AND entity_id = ?)`, [entityId, entityId]),
       del('items', 'project_id = ?', [entityId]),
       del('projects', 'id = ?', [entityId]),

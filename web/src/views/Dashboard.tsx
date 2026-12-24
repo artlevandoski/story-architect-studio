@@ -5,10 +5,11 @@ import { Dialog, Empty, ErrorRetry, Icon, Loading, ProjectArt, TaskRow, formatDa
 import { TaskForm } from '../forms';
 import { resumeProject } from '../../../shared/projectOrder';
 import { HealthNotice } from '../health';
+import { AiSessions, ReviewDialog, useAiSessions } from '../aiSessions';
 import { bucketTask } from '../../../shared/dates';
 import { workDay } from '../../../shared/journal';
 import { splitNextAction } from '../../../shared/nextAction';
-import { PROJECT_STATE_LABELS, type Item, type JournalEntry, type Project, type Task } from '../../../shared/types';
+import { PROJECT_STATE_LABELS, type AiSession, type Item, type JournalEntry, type Project, type Task } from '../../../shared/types';
 
 export function Dashboard() {
   const { today, session } = useStudio();
@@ -16,6 +17,8 @@ export function Dashboard() {
   const projects = useResource<Project[]>('/projects');
   const inbox = useResource<Item[]>('/inbox');
   const sessions = useResource<JournalEntry[]>('/journal/latest');
+  const ai = useAiSessions();
+  const [reviewing, setReviewing] = useState<AiSession | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
   const projectList = projects.data ?? [];
@@ -33,6 +36,7 @@ export function Dashboard() {
   return (
     <div className="page">
       <HealthNotice />
+      <AiSessions sessions={ai} onReview={setReviewing} named />
       <div className="dash">
         <section className="card today" aria-labelledby="today-h">
           <div className="row">
@@ -113,6 +117,7 @@ export function Dashboard() {
         </section>
       )}
 
+      <ReviewDialog session={reviewing} projects={projectList} onClose={() => setReviewing(null)} />
       <Dialog open={adding} title="Add task" onClose={() => setAdding(false)}>
         <TaskForm projects={projectList} onDone={() => setAdding(false)} />
       </Dialog>

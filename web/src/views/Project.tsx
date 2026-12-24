@@ -16,11 +16,14 @@ import { ArtworkTab, DecisionsTab, JournalTab, LinksTab, NotesTab, PinToggle } f
 import { Overview, TaskTypeFilter, filterTasks, type TaskFilter } from './Overview';
 import { QuestionsTab } from './Questions';
 import { AddNote } from '../noteForm';
+import { AiSessions, ReviewDialog, SayToStart, useAiSessions } from '../aiSessions';
+import { useAiVisible } from './Ai';
+import { buildBrief } from '../../../shared/aiBrief';
 import { firstLine, splitNextAction } from '../../../shared/nextAction';
 import { newId } from '../../../shared/ids';
 import {
   PROJECT_STATES, PROJECT_STATE_LABELS,
-  type Item, type Pin, type Project, type ProjectDetail, type Task, type TrashEntry,
+  type AiSession, type Item, type Pin, type Project, type ProjectDetail, type Task, type TrashEntry,
 } from '../../../shared/types';
 
 const TABS = ['Overview', 'Board', 'Tasks', 'Questions', 'Calendar', 'Ideas', 'Notes', 'Artwork', 'Links', 'Decisions', 'Journal'] as const;
@@ -34,6 +37,10 @@ export function ProjectView({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [ending, setEnding] = useState(false);
   const [noting, setNoting] = useState(false);
+  const ai = useAiSessions(id);
+  const aiVisible = useAiVisible();
+  const { today, toast } = useStudio();
+  const [reviewing, setReviewing] = useState<AiSession | null>(null);
   const fav = useWrite();
   const tab = ALL.includes(search.get('tab') ?? '') ? search.get('tab')! : 'Overview';
   const setTab = (t: string) => navigate(`/projects/${id}?tab=${t}`, { replace: true });
@@ -67,6 +74,10 @@ export function ProjectView({ id }: { id: string }) {
   const count = items.length;
   const toggleFavorite = () => fav.run('PATCH', `/projects/${project.id}`, { favorite: !project.favorite, revision: project.revision });
 
+  const copyUpdate = async () => {
+    const text = buildBrief({ detail: { ...detail.data!, lastSession, questions }, since: null, today, ending: 'paste' });
+    toast(await copyText(text) ? 'Update copied. Paste it into your AI chat.' : 'Could not copy. Use the AI Workspace to select the text instead.');
+  };
   return (
     <div className="page">
       <Link to="/projects" className="back"><Icon name="left" /> Projects</Link>
@@ -111,6 +122,7 @@ export function ProjectView({ id }: { id: string }) {
         <div className="row tight wrap banner-actions">
           <SessionButtons project={project} onEnd={() => setEnding(true)} />
           <button type="button" className="btn small" onClick={() => setNoting(true)}><Icon name="note" size={16} /> Add AI note</button>
+          {aiVisible && <button type="button" className="btn small" onClick={() => void copyUpdate()}><Icon name="ai" size={16} /> Copy update for AI</button>}
           <button type="button" className="btn small" onClick={() => setEditing(true)}><Icon name="edit" size={16} /> Edit project</button>
           <button type="button" className="btn small" onClick={toggleFavorite} disabled={fav.pending} aria-pressed={project.favorite}>
             <Icon name="star" size={16} /> {project.favorite ? 'Favorite' : 'Add to favorites'}
@@ -120,6 +132,9 @@ export function ProjectView({ id }: { id: string }) {
         </div>
         {project.logoAssetId && <AssetImage assetId={project.logoAssetId} alt="" className="banner-logo" />}
       </header>
+
+      <AiSessions sessions={ai} onReview={setReviewing} />
+      {project.sessionStartedAt && !ai.length && <SayToStart project={project} />}
 
       <div className="tabs-wrap">
         <div className="tabs" role="tablist" aria-label="Project sections" ref={tabBar}>
@@ -149,7 +164,9 @@ export function ProjectView({ id }: { id: string }) {
       <Dialog open={noting} title="Add AI note" wide onClose={() => setNoting(false)}>
         <AddNote project={project} onDone={() => setNoting(false)} />
       </Dialog>
+      <ReviewDialog session={reviewing} projects={[project]} onClose={() => setReviewing(null)} />
       <Dialog open={ending} title="End session" onClose={() => setEnding(false)}>
+        <AiSessions sessions={ai} onReview={(s) => { setEnding(false); setReviewing(s); }} />
         <SessionForm project={project} lastSession={lastSession} onDone={() => setEnding(false)} />
       </Dialog>
     </div>

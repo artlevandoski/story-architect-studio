@@ -5,6 +5,7 @@
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { HttpError, badRequest, json, readJson } from '../../worker/src/http';
+import { AI_SCHEMA, AI_TABLES, AiAccess } from './aiAccess';
 
 const COOKIE = 'sas_session';
 const COOKIE_RE = new RegExp(`(?:^|;\\s*)${COOKIE}=([A-Za-z0-9_-]{43})(?:;|$)`);
@@ -43,6 +44,8 @@ interface Owner { name: string; password: string }
 
 export class OwnerSignIn {
   private db: DatabaseSync;
+  /** AI connections share this file: they are ways in too. */
+  readonly ai: AiAccess;
   private failures = new Map<string, { count: number; since: number }>();
   /** Password work runs one at a time, so a burst of guesses cannot use up the server's memory. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -52,21 +55,25 @@ export class OwnerSignIn {
     this.db.exec(`PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, password TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS setup (id INTEGER PRIMARY KEY CHECK (id = 1), open_until INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS setup (id INTEGER PRIMARY KEY CHECK (id = 1), open_until INTEGER NOT NULL);${AI_SCHEMA}`);
+    this.ai = new AiAccess(this.db, now);
   }
 
   close() { this.db.close(); }
 
-  /** For backups: the password hash without any session, so a restored studio starts signed out everywhere. */
+  /** For backups: the password hash without any session or AI connection, so a restored studio starts signed out everywhere. */
   copyTo(path: string) {
     this.db.prepare('VACUUM INTO ?').run(path);
     const copy = new DatabaseSync(path);
-    try { copy.exec('DELETE FROM sessions; DELETE FROM setup; VACUUM;'); } finally { copy.close(); }
+    try { copy.exec(`DELETE FROM sessions; DELETE FROM setup; ${AI_TABLES.map((t) => `DELETE FROM ${t};`).join(' ')} VACUUM;`); } finally { copy.close(); }
   }
 
   private owner(): Owner | null {
     return (this.db.prepare('SELECT name, password FROM owner WHERE id = 1').get() as unknown as Owner | undefined) ?? null;
   }
+
+  /** The owner, for reads a connected AI makes on their behalf. */
+  get ownerName(): string | null { return this.owner()?.name ?? null; }
 
   get needsSetup() { return !this.owner(); }
 
@@ -83,7 +90,7 @@ export class OwnerSignIn {
 
   /** Recovery, run by someone with access to the server itself. Studio data is not touched. */
   reset() {
-    this.db.exec('BEGIN IMMEDIATE; DELETE FROM owner; DELETE FROM sessions; COMMIT;');
+    this.db.exec(`BEGIN IMMEDIATE; DELETE FROM owner; DELETE FROM sessions; ${AI_TABLES.map((t) => `DELETE FROM ${t};`).join(' ')} COMMIT;`);
     this.openSetup();
   }
 

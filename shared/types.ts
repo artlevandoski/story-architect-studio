@@ -239,7 +239,23 @@ export interface NoteSaved {
   /** The project's revision after its next action, standing or last action changed; null when it was left alone. */
   projectRevision: number | null;
   tasks: string[]; questions: string[]; items: string[]; finished: { id: string; revision: number }[];
+  /** Set when the note came from a connected AI: its session, and the project's timer if adding the note stopped it. */
+  aiSessionId?: string; timer?: string | null;
 }
+/** A connected AI at work on a project, or its note waiting for review. */
+export interface AiSession {
+  id: string; projectId: string; projectName: string; aiName: string;
+  status: 'open' | 'waiting' | 'added' | 'discarded'; startedAt: string | null; sentAt: string | null;
+}
+export interface AiSessionNote extends AiSession { note: string | null }
+
+/** Settings, AI connections (self-hosted edition). projects null means all of them, also later ones. */
+export interface AiConnection {
+  id: string; name: string; kind: 'app' | 'key'; projects: string[] | null; canSend: boolean; createdAt: string; usedAt: string | null;
+}
+export interface AiAccessReport { enabled: boolean; address: string | null; connections: AiConnection[] }
+/** An app asking to connect: the name it gave itself, and where the approval really goes. */
+export interface AiConnectRequest { name: string; host: string; known: string | null }
 
 export interface Task {
   id: string; projectId: string | null; title: string; dueDate: string | null; priority: Priority;

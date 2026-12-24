@@ -15,7 +15,7 @@ import { joinNextAction, splitNextAction } from '../../shared/nextAction';
 import {
   MAX_COMMIT_LENGTH, MAX_DETAILS_LENGTH, MAX_FULL_NOTE_LENGTH, MAX_LAST_ACTION_LENGTH, MAX_NAME_LENGTH, MAX_NEXT_ACTION_LENGTH, MAX_QUESTION_LENGTH,
   MAX_STANDING_LENGTH, TASK_TYPES, TASK_TYPE_LABELS,
-  type NoteCheck, type NoteDuplicate, type NoteSaved, type Project, type ProjectDetail, type Standing, type TaskType,
+  type AiSession, type AiSessionNote, type NoteCheck, type NoteDuplicate, type NoteSaved, type Project, type ProjectDetail, type Standing, type TaskType,
 } from '../../shared/types';
 
 const FILE = /\.(md|markdown|txt)$/i;
@@ -55,6 +55,31 @@ export function AddNote({ project, onDone }: { project: Project; onDone: () => v
     return <Review text={text} here={project} onBack={() => setStep({ name: 'paste' })} onSaved={(p, saved, what) => setStep({ name: 'saved', project: p, saved, what })} />;
   }
   return <Paste text={text} onText={setText} onNext={() => setStep({ name: 'review' })} />;
+}
+
+/** A note a connected AI sent: straight to the review, and Undo puts it back in line. */
+export function IncomingNote({ session, project, onDone }: { session: AiSession; project: Project; onDone: () => void }) {
+  const loaded = useResource<AiSessionNote>(`/ai-sessions/${session.id}`);
+  const [step, setStep] = useState<Step>({ name: 'review' });
+  const w = useWrite();
+  const { toast, ws, invalidate } = useStudio();
+  const setAside = async () => {
+    if (!await w.run('POST', `/ai-sessions/${session.id}/discard`, {})) return;
+    toast('Note set aside. Nothing was changed.', { label: 'Undo', run: () => {
+      api.write('POST', `/api/w/${ws}/ai-sessions/${session.id}/discard`, { undo: true }, newId()).then(invalidate, () => toast('The note could not be brought back.'));
+    } });
+    onDone();
+  };
+  if (step.name === 'saved') return <Saved here={project} {...step} onUndone={() => setStep({ name: 'review' })} onDone={onDone} />;
+  if (!loaded.data) return loaded.error ? <ErrorRetry error={loaded.error} onRetry={loaded.reload} what="the note" /> : <Loading />;
+  if (!loaded.data.note) return <p>This note is no longer kept here.</p>;
+  return (
+    <>
+      <Review text={loaded.data.note} here={project} aiSessionId={session.id} onSaved={(p, saved, what) => setStep({ name: 'saved', project: p, saved, what })}
+        other={<button type="button" className="btn" onClick={() => void setAside()} disabled={w.pending}>Set aside without adding</button>} />
+      <SaveError error={w.error} onRetry={setAside} />
+    </>
+  );
 }
 
 function Paste({ text, onText, onNext }: { text: string; onText: (t: string) => void; onNext: () => void }) {
@@ -110,21 +135,22 @@ function Paste({ text, onText, onNext }: { text: string; onText: (t: string) => 
   );
 }
 
-function Review({ text, here, onBack, onSaved }: {
-  text: string; here: Project; onBack: () => void; onSaved: (p: Project, s: NoteSaved, what: string[]) => void;
+function Review({ text, here, onBack, other, aiSessionId, onSaved }: {
+  /** What to offer besides adding: going back to a pasted text, or something else for one that was sent. */
+  text: string; here: Project; onBack?: () => void; other?: ReactNode; aiSessionId?: string; onSaved: (p: Project, s: NoteSaved, what: string[]) => void;
 }) {
   const [note] = useState(() => parseAiNote(text));
   const all = useResource<Project[]>(note ? '/projects' : null);
   const match = note && all.data ? matchProject(note, here, all.data) : null;
   const [chosen, setChosen] = useState('');
-  const back = <button type="button" className="btn" onClick={onBack}><Icon name="left" size={16} /> Back to the note</button>;
+  const back = other ?? <button type="button" className="btn" onClick={onBack}><Icon name="left" size={16} /> Back to the note</button>;
 
   if (!note) {
     return (
       <div className="stack">
         <StepHeading>No summary found</StepHeading>
         <p>This text has no “Studio summary” block, so the studio will not guess what it means. You can keep it as a plain journal entry in <strong>{here.name}</strong>. Nothing else would change.</p>
-        <PlainEntry text={text} project={here} onSaved={onSaved} />
+        <PlainEntry text={text} project={here} aiSessionId={aiSessionId} onSaved={onSaved} />
         {back}
       </div>
     );
@@ -157,7 +183,7 @@ function Review({ text, here, onBack, onSaved }: {
           </label>
         </div>
       )}
-      {target && <Changes key={target.id} text={text} note={note} target={target} onSaved={onSaved} />}
+      {target && <Changes key={target.id} text={text} note={note} target={target} aiSessionId={aiSessionId} onSaved={onSaved} />}
       {back}
     </div>
   );
@@ -207,7 +233,7 @@ function SecretsWarning({ text, agreed, onAgree }: { text: string; agreed: boole
 }
 const hasSecrets = (text: string) => possibleSecrets(text).length > 0;
 
-function PlainEntry({ text, project, onSaved }: { text: string; project: Project; onSaved: (p: Project, s: NoteSaved, what: string[]) => void }) {
+function PlainEntry({ text, project, aiSessionId, onSaved }: { text: string; project: Project; aiSessionId?: string; onSaved: (p: Project, s: NoteSaved, what: string[]) => void }) {
   const w = useWrite();
   const long = text.trim().length > MAX_JOURNAL;
   const body = long ? text.trim().slice(0, 1000).replace(/\s+\S*$/, '') + ' …' : text.trim();
@@ -217,7 +243,7 @@ function PlainEntry({ text, project, onSaved }: { text: string; project: Project
   const [risky] = useState(() => hasSecrets(text));
   const duplicate = latest.data?.check.duplicate ?? (w.error?.code === 'duplicate_note' ? w.error.current as NoteDuplicate : null);
   const save = async () => {
-    const r = await w.run<NoteSaved>('POST', `/projects/${project.id}/notes`, { id, kind: 'entry', note: text, body, version: latest.data!.check.version });
+    const r = await w.run<NoteSaved>('POST', `/projects/${project.id}/notes`, { id, kind: 'entry', note: text, body, version: latest.data!.check.version, ...(aiSessionId ? { aiSessionId } : {}) });
     if (r) onSaved(project, r, ['1 journal entry']);
   };
   const stale = w.error?.code === 'conflict';
@@ -239,8 +265,8 @@ const standingText = (s: Standing | null) => (s
   ? [['Works', s.works], ['Half done', s.halfDone], ['Broken', s.broken]].map(([k, v]) => `${k}: ${v ? (v.includes('\n') ? '\n' + v : v) : 'nothing listed'}`).join('\n')
     + `\n(${formatDate(s.date, { dateStyle: 'medium' })}${s.by ? `, ${s.by}` : ''})` : '');
 
-function Changes({ text, note, target, onSaved }: {
-  text: string; note: AiNote; target: Project; onSaved: (p: Project, s: NoteSaved, what: string[]) => void;
+function Changes({ text, note, target, aiSessionId, onSaved }: {
+  text: string; note: AiNote; target: Project; aiSessionId?: string; onSaved: (p: Project, s: NoteSaved, what: string[]) => void;
 }) {
   const w = useWrite();
   const { today, session } = useStudio();
@@ -312,7 +338,7 @@ function Changes({ text, note, target, onSaved }: {
     const by = aiName || 'AI';
     const ticked = finished.filter((f) => f.on);
     const r = await w.run<NoteSaved>('POST', `/projects/${project.id}/notes`, {
-      id: idOf('entry'), kind: 'session', note: text, body: done, version: check.version, workDate, aiName, commit, journalNext,
+      id: idOf('entry'), kind: 'session', note: text, body: done, version: check.version, workDate, aiName, commit, journalNext, ...(aiSessionId ? { aiSessionId } : {}),
       ...(useLast ? { lastAction } : {}),
       ...(useNext ? { nextAction: changes.next!.action, nextSteps: changes.next!.steps } : {}),
       ...(useStanding ? { standing: changes.standing } : {}),
