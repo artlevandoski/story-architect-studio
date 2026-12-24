@@ -4,7 +4,7 @@ import { artworkFileName } from '../../shared/exportFormat';
 import type { Project } from '../../shared/types';
 
 const p = (id: string, name: string, over: Partial<Project> = {}): Project => ({
-  id, name, type: 'General', color: '#7BF2BD', state: 'active', favorite: false, lastAction: null, nextAction: null,
+  id, name, type: 'General', color: '#7BF2BD', state: 'active', favorite: false, lastAction: null, nextAction: null, nextSteps: null, standing: null,
   createdAt: '2027-01-01T00:00:00.000Z', updatedAt: '2027-01-01T00:00:00.000Z', revision: 1,
   coverItemId: null, coverAssetId: null, logoItemId: null, logoAssetId: null, description: null, githubUrl: null, websiteUrl: null,
   templateKey: null, sessionStartedAt: null, ...over,

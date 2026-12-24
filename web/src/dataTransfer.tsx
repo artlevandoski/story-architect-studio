@@ -31,7 +31,7 @@ function download(bytes: Uint8Array<ArrayBuffer>, name: string) {
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const countLine = (c: ReturnType<typeof exportCounts>) =>
   [plural(c.projects, 'project'), plural(c.items, 'item'), plural(c.tasks, 'task'), plural(c.events, 'event'),
-    plural(c.journal, 'journal entry', 'journal entries'), plural(c.artwork, 'artwork file')].join(', ');
+    plural(c.journal, 'journal entry', 'journal entries'), plural(c.questions, 'question'), plural(c.artwork, 'artwork file')].join(', ');
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.');
 
@@ -78,7 +78,7 @@ function ExportPanel() {
     <div className="stack">
       <h3>Export everything</h3>
       <p className="muted small">
-        One ZIP file with every project, item, task, event and journal entry (as Markdown and as a file the studio can import),
+        One ZIP file with every project, item, task, event, question and journal entry (as Markdown and as a file the studio can import),
         a calendar file and your original artwork. Items in the trash are left out.
       </p>
       <label className="check">
@@ -170,7 +170,7 @@ function ImportPanel() {
       added.items = (added.items ?? 0) - (added.tasks ?? 0);
       const line = (kind: string, one: string, many?: string) => (added[kind] ? `${plural(added[kind]!, one, many)} added` : null);
       const lines = [line('projects', 'project'), line('items', 'item'), line('tasks', 'task'), line('events', 'event'),
-        line('journal', 'journal entry', 'journal entries'), line('assets', 'artwork file')].filter((x): x is string => !!x);
+        line('journal', 'journal entry', 'journal entries'), line('questions', 'question'), line('assets', 'artwork file')].filter((x): x is string => !!x);
       const already = Object.entries(skipped).filter(([k]) => k !== 'links' && k !== 'tasks').reduce((n, [, v]) => n + v, 0);
       if (already) lines.push(`${plural(already, 'record')} already here, left unchanged`);
       setStage({ name: 'done', lines: lines.length ? lines : ['Nothing new: everything in this file is already here.'] });
@@ -238,7 +238,7 @@ function ImportPreview({ stage, onCancel, onConfirm }: {
   const here = (k: RestoreKind) => found[k].live.length + found[k].trashed.length;
   const trashed = (Object.keys(found) as RestoreKind[]).reduce((n, k) => n + found[k].trashed.length, 0);
   const already = (Object.keys(found) as RestoreKind[]).reduce((n, k) => n + here(k), 0);
-  const total = c.projects + data.items.length + data.events.length + data.pins.length + data.journal.length + data.assets.length + data.tasks.length;
+  const total = c.projects + data.items.length + data.events.length + data.pins.length + data.journal.length + data.questions.length + data.assets.length + data.tasks.length;
   const sameWorkspace = data.workspace.id === useStudio().ws;
   return (
     <div className="card stack import-preview" aria-labelledby="restore-preview-h">

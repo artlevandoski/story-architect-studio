@@ -1,20 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { QUEUED, useResource, useStudio, useWrite } from './data';
+import { deviceZone } from './api';
 import { captureDraft, deviceProfile, markUnsaved } from './device';
 import { newId } from '../../shared/ids';
-import { addDays } from '../../shared/dates';
+import { addDays, localDateOf } from '../../shared/dates';
+import { workDay } from '../../shared/journal';
 import { looksLikeLink } from '../../shared/links';
 import { TEMPLATES } from '../../shared/templates';
 import { customTypes, isBuiltInType, MAX_TYPE_LENGTH, typeColor } from '../../shared/projectTypes';
 import {
-  APPROVAL_LABELS, DECISION_STATES, EVENT_KINDS, EVENT_KIND_LABELS, MAX_NEXT_ACTION_LENGTH, PRIORITIES, PROJECT_STATES, PROJECT_STATE_LABELS, PROJECT_TYPES,
+  APPROVAL_LABELS, DECISION_STATES, EVENT_KINDS, EVENT_KIND_LABELS, MAX_COMMIT_LENGTH, MAX_DETAILS_LENGTH, MAX_FULL_NOTE_LENGTH, MAX_NEXT_ACTION_LENGTH,
+  PRIORITIES, PROJECT_STATES, PROJECT_STATE_LABELS, PROJECT_TYPES, TASK_TYPES, TASK_TYPE_LABELS,
   type CalendarEvent, type Item, type JournalEntry, type Project, type Task,
 } from '../../shared/types';
-import { Icon, SaveError } from './ui';
+import { Icon, SaveError, formatDate } from './ui';
 import { RepeatFields } from './calendarForms';
 import { ArtworkUpload, checkImageFile, prepareImage, uploadErrorText, type PreparedImage } from './media';
 import { parseTags } from './items';
 import { TrashButton } from './trash';
+import { NameField, NextActionFields, nextFields } from './projectForms';
 
 const NEW_TYPE = '__new';
 
@@ -133,11 +137,13 @@ export function TaskForm({ projects, defaultProjectId = '', defaultDate = '', on
   const [dueDate, setDueDate] = useState(task ? task.dueDate ?? '' : defaultDate || today);
   const [priority, setPriority] = useState<string>(task?.priority ?? 'normal');
   const [recurrence, setRecurrence] = useState<string | null>(task?.recurrence ?? null);
+  const [type, setType] = useState<string>(task?.type ?? 'todo');
+  const [details, setDetails] = useState(task?.details ?? '');
   const conflict = w.error?.code === 'conflict' ? (w.error.current as Task | undefined) : undefined;
   const submit = async (e?: FormEvent, revision = task?.revision) => {
     e?.preventDefault();
     if (!title.trim()) return;
-    const body = { title, projectId: projectId || null, dueDate: dueDate || null, priority, recurrence: dueDate ? recurrence : null };
+    const body = { title, projectId: projectId || null, dueDate: dueDate || null, priority, type, details, recurrence: dueDate ? recurrence : null };
     // Offline (or the studio unreachable), the change waits on this device
     // under the same key; a conflict found later is resolved from Sync.
     const t = task
@@ -148,12 +154,20 @@ export function TaskForm({ projects, defaultProjectId = '', defaultDate = '', on
   return (
     <form className="stack" onSubmit={submit}>
       <label className="field">Task<input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={500} autoFocus /></label>
-      <label className="field">Project
-        <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-          <option value="">Unassigned</option>
-          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </label>
+      <div className="two">
+        <label className="field">Type
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            {TASK_TYPES.map((t) => <option key={t} value={t}>{TASK_TYPE_LABELS[t]}</option>)}
+          </select>
+        </label>
+        <label className="field">Project
+          <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <option value="">Unassigned</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="field">Details <span className="muted">(optional)</span><textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={3} maxLength={MAX_DETAILS_LENGTH} /></label>
       <div className="two">
         <label className="field">Due date<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
         <label className="field">Priority
@@ -375,17 +389,23 @@ export function EntryForm({ kind, projectId, onDone }: { kind: 'note' | 'decisio
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [tags, setTags] = useState('');
-  const [approval, setApproval] = useState('proposed');
+  const { session } = useStudio();
+  const [decidedBy, setDecidedBy] = useState(session.user.displayName);
+  const [chosen, setApproval] = useState('');
+  // The owner's decisions are approved; anyone else's wait for approval.
+  const mine = !decidedBy.trim() || decidedBy.trim().toLowerCase() === session.user.displayName.toLowerCase();
+  const approval = chosen || (mine ? 'approved' : 'proposed');
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     const r = await w.run<Item>('POST', '/items', {
-      id, kind, title, body, tags: parseTags(tags), projectId, approval: kind === 'decision' ? approval : undefined,
+      id, kind, title, body, tags: parseTags(tags), projectId, ...(kind === 'decision' ? { approval, decidedBy } : {}),
     });
     if (r) onDone(r);
   };
   return (
     <form className="stack" onSubmit={submit}>
       <label className="field">{kind === 'decision' ? 'Decision' : 'Title'}<input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={500} /></label>
+      {kind === 'decision' && <NameField id="decided-by" label="Who made it" value={decidedBy} onChange={setDecidedBy} help="Yours start as approved. An AI's start as proposed." />}
       {kind === 'decision' && (
         <label className="field">Status
           <select value={approval} onChange={(e) => setApproval(e.target.value)}>
@@ -422,16 +442,37 @@ export function useElapsed(since: string | null): number | null {
   return since ? Math.max(0, Math.round((now - Date.parse(since)) / 60_000)) : null;
 }
 
-export function SessionForm({ project, onDone }: { project: Project; onDone: (j: JournalEntry | null) => void }) {
+export function SessionForm({ project, lastSession, onDone }: { project: Project; lastSession: JournalEntry | null; onDone: (j: JournalEntry | null) => void }) {
   const w = useWrite();
   const elapsed = useElapsed(project.sessionStartedAt);
   const [id] = useState(newId);
   const [body, setBody] = useState('');
-  const [nextAction, setNextAction] = useState(project.nextAction ?? '');
+  const [prefilled] = useState(() => nextFields(project));
+  const [plan, setPlan] = useState(prefilled);
+  const [aiName, setAiName] = useState('');
+  const [commit, setCommit] = useState('');
+  const [fullNote, setFullNote] = useState('');
   const [blockers, setBlockers] = useState('');
   const [refs, setRefs] = useState('');
+  const [clear, setClear] = useState(false);
   const cancel = useWrite();
-  const { toast } = useStudio();
+  const { toast, today } = useStudio();
+  const [workDate, setWorkDate] = useState(today);
+  // The same rules as the studio's: older work only joins the journal, and the timer belongs to later work.
+  const lastDay = lastSession && workDay(lastSession);
+  const older = !!workDate && !!lastDay && workDate < lastDay;
+  const timed = elapsed !== null && !older && !(workDate && workDate < localDateOf(new Date(project.sessionStartedAt!)));
+  // The project's current next action was filled in for the latest session; it does not belong to an older one.
+  const untouched = plan.action.trim() === prefilled.action && plan.steps.trim() === prefilled.steps;
+  const next = older && untouched ? { action: '', steps: '' } : plan;
+  const stepsAlone = !next.action.trim() && !!next.steps.trim();
+  const noteTooLong = fullNote.length > MAX_FULL_NOTE_LENGTH;
+  /** Ticking empties the field, ready for a new next action or none; unticking brings the text back. */
+  const finish = (done: boolean) => {
+    setClear(done);
+    if (done && untouched) setPlan({ action: '', steps: '' });
+    if (!done && !plan.action.trim() && !plan.steps.trim()) setPlan(prefilled);
+  };
   const cancelSession = async () => {
     if (await cancel.run('POST', `/projects/${project.id}/session`, { action: 'cancel' })) {
       toast('Session cancelled. Nothing was saved to the journal.');
@@ -440,22 +481,51 @@ export function SessionForm({ project, onDone }: { project: Project; onDone: (j:
   };
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
-    const r = await w.runQueued<JournalEntry>('POST', `/projects/${project.id}/journal`, { id, kind: 'session', body, nextAction, blockers, refs },
+    const r = await w.runQueued<JournalEntry>('POST', `/projects/${project.id}/journal`, {
+      id, kind: 'session', body, blockers, refs, workDate: workDate || null, zone: deviceZone(),
+      // Older text that was not edited here is sent back as it was saved.
+      ...(untouched && !older ? { nextAction: project.nextAction, nextSteps: project.nextSteps } : { nextAction: next.action, nextSteps: next.steps }),
+      ...(aiName.trim() ? { aiName } : {}), ...(commit.trim() ? { commit } : {}), ...(fullNote.trim() ? { fullNote } : {}),
+      ...(clear && !older ? { finishedNextAction: project.nextAction } : {}),
+    },
       `End session: ${project.name}`);
     if (r) onDone(r === QUEUED ? null : r);
   };
   return (
     <form className="stack" onSubmit={submit}>
-      {elapsed !== null && <p className="session-elapsed"><Icon name="clock" size={16} /> Session time: <strong>{formatMinutes(elapsed)}</strong>, recorded when you end the session.</p>}
-      <label className="field">What did you complete?
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} maxLength={10000} aria-describedby="session-body-help" />
-        <span id="session-body-help" className="muted small">Becomes the project's Last Action, shown on its banner.</span>
+      {elapsed !== null && <p className="session-elapsed"><Icon name="clock" size={16} /> Session time: <strong>{formatMinutes(elapsed)}</strong>{timed ? ', recorded when you end the session.' : '. The timer keeps running: this work is from an earlier day.'}</p>}
+      <label className="field">Work date
+        <input type="date" value={workDate} max={today} onChange={(e) => setWorkDate(e.target.value)} required aria-describedby="session-date-help" />
+        <span id="session-date-help" className="muted small" role="status">{older
+          ? `The latest session is from ${formatDate(lastDay!)}. This one is added to the journal only; the project's Last Action and Next Action stay as they are.`
+          : 'The day you did the work.'}</span>
       </label>
-      <label className="field">Next action<textarea value={nextAction} onChange={(e) => setNextAction(e.target.value)} rows={4} maxLength={MAX_NEXT_ACTION_LENGTH} placeholder="What to do when you return, in as much detail as you need" /></label>
+      <label className="field">What did you complete?
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} maxLength={10000} aria-describedby={older ? undefined : 'session-body-help'} />
+        {!older && <span id="session-body-help" className="muted small">Becomes “Where you left off” on the project.</span>}
+      </label>
+      <NextActionFields action={next.action} steps={next.steps} onChange={(action, steps) => setPlan({ action, steps })} />
+      {stepsAlone && <p className="save-error" role="alert">Write the next action above its steps.</p>}
+      {project.nextAction && !older && (
+        <label className="check"><input type="checkbox" checked={clear} onChange={(e) => finish(e.target.checked)} /> This is done, clear it</label>
+      )}
       <label className="field">Blockers <span className="muted">(optional)</span><textarea value={blockers} onChange={(e) => setBlockers(e.target.value)} rows={2} maxLength={5000} /></label>
       <label className="field">References <span className="muted">(optional)</span><textarea value={refs} onChange={(e) => setRefs(e.target.value)} rows={2} maxLength={5000} placeholder="Files, links or notes you used" /></label>
+      <details className="ai-details">
+        <summary>Done by an AI (optional)</summary>
+        <div className="stack">
+          <NameField id="session-ai" label="AI's name" value={aiName} onChange={setAiName} me={false} help="Shown on the session instead of your name." />
+          <label className="field">Commit<input value={commit} onChange={(e) => setCommit(e.target.value)} maxLength={MAX_COMMIT_LENGTH} /></label>
+          <label className="field">Full original note
+            <textarea value={fullNote} onChange={(e) => setFullNote(e.target.value)} rows={5} aria-invalid={noteTooLong} aria-describedby="full-note-help" />
+            <span id="full-note-help" className={noteTooLong ? 'save-error small' : 'muted small'}>
+              {noteTooLong ? `This is ${fullNote.length.toLocaleString()} characters long. The limit is ${MAX_FULL_NOTE_LENGTH.toLocaleString()}.` : 'Kept word for word.'}
+            </span>
+          </label>
+        </div>
+      </details>
       <SaveError error={w.error} onRetry={submit} />
-      <button className="btn primary" disabled={w.pending || (!body.trim() && !nextAction.trim())}>{w.pending ? 'Saving…' : 'End session'}</button>
+      <button className="btn primary" disabled={w.pending || stepsAlone || noteTooLong || (!body.trim() && !next.action.trim())}>{w.pending ? 'Saving…' : older ? 'Add to journal' : 'End session'}</button>
       {elapsed !== null && (
         <div className="session-cancel">
           <button type="button" className="btn" onClick={() => void cancelSession()} disabled={cancel.pending || w.pending}>Cancel session instead</button>
@@ -472,13 +542,17 @@ const minutesText = (m: number | null) => (m === null ? '' : String(m));
 /** Edits a journal entry. A session's length can be corrected too; the project's next action is not changed. */
 export function JournalEditForm({ entry, onDone }: { entry: JournalEntry; onDone: () => void }) {
   const w = useWrite();
-  const { toast } = useStudio();
+  const { toast, today } = useStudio();
   const session = entry.kind === 'session';
   const [body, setBody] = useState(entry.body);
   const [nextAction, setNextAction] = useState(entry.nextAction ?? '');
   const [blockers, setBlockers] = useState(entry.blockers ?? '');
   const [refs, setRefs] = useState(entry.refs ?? '');
+  const [aiName, setAiName] = useState(entry.aiName ?? '');
+  const [commit, setCommit] = useState(entry.commit ?? '');
   const [minutes, setMinutes] = useState(minutesText(entry.durationMin));
+  const savedDay = workDay(entry);
+  const [workDate, setWorkDate] = useState(savedDay);
   const badMinutes = minutes.trim() !== '' && !/^\d{1,4}$/.test(minutes.trim()) || Number(minutes) > 1440;
   const empty = session ? !body.trim() && !nextAction.trim() : !body.trim();
   const submit = async (e?: FormEvent) => {
@@ -486,7 +560,8 @@ export function JournalEditForm({ entry, onDone }: { entry: JournalEntry; onDone
     if (badMinutes || empty) return;
     const r = await w.run('PATCH', `/journal/${entry.id}`, {
       body, nextAction, blockers, refs, revision: entry.revision,
-      ...(session ? { durationMin: minutes.trim() === '' ? null : Number(minutes) } : {}),
+      ...(session ? { aiName, commit, durationMin: minutes.trim() === '' ? null : Number(minutes) } : {}),
+      ...(session && workDate !== savedDay ? { workDate: workDate || null } : {}),
     });
     if (r) { toast('Journal entry saved'); onDone(); }
   };
@@ -497,10 +572,17 @@ export function JournalEditForm({ entry, onDone }: { entry: JournalEntry; onDone
       </label>
       {session && (
         <>
+          <label className="field">Work date
+            <input type="date" value={workDate} max={today > savedDay ? today : savedDay} onChange={(e) => setWorkDate(e.target.value)} required />
+          </label>
           <label className="field">Next action
             <textarea value={nextAction} onChange={(e) => setNextAction(e.target.value)} rows={3} maxLength={MAX_NEXT_ACTION_LENGTH} aria-describedby="journal-next-help" />
             <span id="journal-next-help" className="muted small">Changes here do not change the project's Last Action or Next Action.</span>
           </label>
+          <div className="two">
+            <NameField id="journal-ai" label="AI's name (optional)" value={aiName} onChange={setAiName} me={false} />
+            <label className="field">Commit (optional)<input value={commit} onChange={(e) => setCommit(e.target.value)} maxLength={MAX_COMMIT_LENGTH} /></label>
+          </div>
           <label className="field">Length in minutes <span className="muted">(optional)</span>
             <input value={minutes} onChange={(e) => setMinutes(e.target.value)} inputMode="numeric" maxLength={4}
               aria-invalid={badMinutes} aria-describedby="journal-minutes-help" />

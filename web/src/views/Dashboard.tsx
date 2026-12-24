@@ -5,7 +5,9 @@ import { Dialog, Empty, ErrorRetry, Icon, Loading, ProjectArt, TaskRow, formatDa
 import { TaskForm } from '../forms';
 import { resumeProject } from '../../../shared/projectOrder';
 import { HealthNotice } from '../health';
-import { bucketTask, localDateOf } from '../../../shared/dates';
+import { bucketTask } from '../../../shared/dates';
+import { workDay } from '../../../shared/journal';
+import { splitNextAction } from '../../../shared/nextAction';
 import { PROJECT_STATE_LABELS, type Item, type JournalEntry, type Project, type Task } from '../../../shared/types';
 
 export function Dashboard() {
@@ -24,10 +26,9 @@ export function Dashboard() {
   const later = open.filter((t) => ['later', 'undated'].includes(bucketTask(t, today)));
 
   // Resume the unfinished project worked on most recently (any change to it, its items or journal, or a session start).
-  const latest = [...(sessions.data ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const resume = resumeProject(projectList);
   const resumeTask = resume && open.find((t) => t.projectId === resume.id);
-  const resumeSession = resume && latest.find((j) => j.projectId === resume.id);
+  const resumeSession = resume && sessions.data?.find((j) => j.projectId === resume.id);
 
   return (
     <div className="page">
@@ -72,9 +73,12 @@ export function Dashboard() {
                 <ProjectArt project={resume} className="resume-art" />
                 <h3>{resume.name}</h3>
                 <p className="muted">{PROJECT_STATE_LABELS[resume.state]} · {resume.type}</p>
-                <p className="pre clamp"><strong>Next:</strong> {resume.nextAction || resumeTask?.title || 'Open the board to pick a next action.'}</p>
+                <p className="clamp"><strong>Next:</strong> {splitNextAction(resume)?.action || resumeTask?.title || 'Open the project to pick a next action.'}</p>
+                {!!resume.openQuestions && (
+                  <p><Link to={`/projects/${resume.id}?tab=Questions`}>{resume.openQuestions} open {resume.openQuestions === 1 ? 'question' : 'questions'}</Link></p>
+                )}
                 {resumeSession && (
-                  <p className="muted small">Last session {formatDate(localDateOf(new Date(resumeSession.createdAt)))}{resumeSession.body ? `: ${resumeSession.body.replace(/\s+/g, ' ').slice(0, 140)}` : ''}{resumeSession.blockers ? ` · Blocked by: ${resumeSession.blockers.replace(/\s+/g, ' ').slice(0, 80)}` : ''}</p>
+                  <p className="muted small">Last session {formatDate(workDay(resumeSession))}{resumeSession.body ? `: ${resumeSession.body.replace(/\s+/g, ' ').slice(0, 140)}` : ''}{resumeSession.blockers ? ` · Blocked by: ${resumeSession.blockers.replace(/\s+/g, ' ').slice(0, 80)}` : ''}</p>
                 )}
                 <Link to={`/projects/${resume.id}`} className="btn primary wide"><Icon name="play" /> Resume</Link>
               </>

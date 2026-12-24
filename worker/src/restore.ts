@@ -7,13 +7,13 @@ import { cleanType, typeColor } from '../../shared/projectTypes';
 // which check size, type and checksum again.
 import { badRequest, json } from './http';
 import {
-  dateField, id, int, isoInstant, now, on, oneOf, recurrenceField, str, tagList, tagStatements, write, zone,
+  dateField, id, int, isoInstant, now, on, oneOf, recurrenceField, standingField, str, tagList, tagStatements, write, zone,
   type Ctx, type Row,
 } from './api';
 import { checkLink, checkProjectLink, MAX_DESCRIPTION_LENGTH, type ProjectLinkKind } from '../../shared/links';
 import {
-  ARTWORK_LABELS, DECISION_STATES, EVENT_KINDS, IMAGE_TYPES, ITEM_KINDS, MAX_LAST_ACTION_LENGTH, MAX_NEXT_ACTION_LENGTH, MAX_ORIGINAL_BYTES, MAX_THUMB_BYTES,
-  PRIORITIES, PROJECT_STATES, THUMB_TYPES,
+  ARTWORK_LABELS, DECISION_STATES, EVENT_KINDS, IMAGE_TYPES, ITEM_KINDS, MAX_ANSWER_LENGTH, MAX_COMMIT_LENGTH, MAX_FULL_NOTE_LENGTH, MAX_LAST_ACTION_LENGTH,
+  MAX_NAME_LENGTH, MAX_NEXT_ACTION_LENGTH, MAX_ORIGINAL_BYTES, MAX_QUESTION_LENGTH, MAX_THUMB_BYTES, PRIORITIES, PROJECT_STATES, QUESTION_STATES, TASK_TYPES, THUMB_TYPES,
 } from '../../shared/types';
 
 /** A banner link from an export: kept when valid, dropped (not refused) when not. */
@@ -31,6 +31,7 @@ const TABLE = {
   tasks: { table: 'tasks', key: 'item_id' },
   events: { table: 'events', key: 'id' },
   journal: { table: 'journal_entries', key: 'id' },
+  questions: { table: 'questions', key: 'id' },
   assets: { table: 'assets', key: 'id' },
 } as const;
 type Kind = keyof typeof TABLE;
@@ -78,7 +79,7 @@ const bool = (r: Row, key: string) => r[key] === true;
 
 /**
  * Commits one chunk of one kind. The page sends kinds in dependency order:
- * projects, items, tasks, events, pins, journal, assets, then "links" (item
+ * projects, items, tasks, events, pins, journal, questions, assets, then "links" (item
  * sources, covers) once everything they point at exists.
  */
 on('POST', '/restore/commit', (c) => write(c, 'restore.commit', async () => {
@@ -151,16 +152,21 @@ on('POST', '/restore/commit', (c) => write(c, 'restore.commit', async () => {
 
   for (const r of fresh) {
     if (k === 'projects') {
+      const standing = standingField(r) ?? null;
       statements.push(db.prepare(
         `INSERT INTO projects (workspace_id, id, name, type, color, state, favorite, last_action, next_action, template_key, template_version,
-           archived_at, created_at, updated_at, description, github_url, website_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           archived_at, created_at, updated_at, description, github_url, website_url,
+           next_steps, standing_works, standing_half_done, standing_broken, standing_date, standing_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(c.ws, id(r, 'id'), str(r, 'name', { max: 120, required: true }), cleanType(r.type) ?? 'General',
         typeColor(cleanType(r.type) ?? 'General'), oneOf(r, 'state', PROJECT_STATES) ?? 'idea', bool(r, 'favorite') ? 1 : 0,
         str(r, 'lastAction', { max: MAX_LAST_ACTION_LENGTH, allowEmpty: true }) || null,
         str(r, 'nextAction', { max: MAX_NEXT_ACTION_LENGTH, allowEmpty: true }) || null, str(r, 'templateKey', { max: 40 }) ?? null,
         int(r, 'templateVersion', 1, 1000, false), instant(r, 'archivedAt', false), instant(r, 'createdAt'), instant(r, 'updatedAt'),
         str(r, 'description', { max: MAX_DESCRIPTION_LENGTH, allowEmpty: true }) || null,
-        importedLink(r.githubUrl, 'github'), importedLink(r.websiteUrl, 'website')));
+        importedLink(r.githubUrl, 'github'), importedLink(r.websiteUrl, 'website'),
+        str(r, 'nextSteps', { max: MAX_NEXT_ACTION_LENGTH, allowEmpty: true }) || null,
+        standing?.works ?? null, standing?.halfDone ?? null, standing?.broken ?? null, standing?.date ?? null, standing?.by ?? null));
     } else if (k === 'items') {
       const itemKind = oneOf(r, 'kind', ITEM_KINDS);
       if (!itemKind) throw badRequest('An item in the import has an unknown kind.');
@@ -168,10 +174,11 @@ on('POST', '/restore/commit', (c) => write(c, 'restore.commit', async () => {
         : itemKind === 'decision' ? oneOf(r, 'approval', DECISION_STATES) ?? 'proposed' : null;
       const itemId = id(r, 'id')!;
       statements.push(db.prepare(
-        `INSERT INTO items (workspace_id, id, project_id, kind, title, body, approval_state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (workspace_id, id, project_id, kind, title, body, approval_state, decided_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(c.ws, itemId, id(r, 'projectId', false) ?? null, itemKind, str(r, 'title', { max: 500, required: true }),
-        str(r, 'body', { max: 20_000, allowEmpty: true, keepSpace: true }) ?? '', approval, instant(r, 'createdAt'), instant(r, 'updatedAt')));
+        str(r, 'body', { max: 20_000, allowEmpty: true, keepSpace: true }) ?? '', approval,
+        itemKind === 'decision' ? str(r, 'decidedBy', { max: MAX_NAME_LENGTH, allowEmpty: true }) || null : null, instant(r, 'createdAt'), instant(r, 'updatedAt')));
       statements.push(...tagStatements(db, c.ws, itemId, tagList(r) ?? [], t, null));
       if (itemKind === 'link') {
         const link = r.link && typeof r.link === 'object' ? r.link as Row : null;
@@ -183,10 +190,10 @@ on('POST', '/restore/commit', (c) => write(c, 'restore.commit', async () => {
       }
     } else if (k === 'tasks') {
       statements.push(db.prepare(
-        `INSERT INTO tasks (workspace_id, item_id, due_date, priority, completed_at, recurrence, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (workspace_id, item_id, due_date, priority, completed_at, recurrence, task_type, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(c.ws, id(r, 'itemId'), dateField(r, 'dueDate') ?? null, oneOf(r, 'priority', PRIORITIES) ?? 'normal',
-        instant(r, 'completedAt', false), recurrenceField(r) ?? null, instant(r, 'createdAt'), instant(r, 'updatedAt')));
+        instant(r, 'completedAt', false), recurrenceField(r) ?? null, oneOf(r, 'type', TASK_TYPES) ?? 'todo', instant(r, 'createdAt'), instant(r, 'updatedAt')));
       const occ = Array.isArray(r.occurrences) ? (r.occurrences as unknown[]).map(rec) : [];
       if (occ.length > 2000) throw badRequest('Too many completed occurrences for one task.');
       for (const o of occ) {
@@ -222,11 +229,22 @@ on('POST', '/restore/commit', (c) => write(c, 'restore.commit', async () => {
     } else if (k === 'journal') {
       statements.push(db.prepare(
         `INSERT INTO journal_entries (workspace_id, id, project_id, author_id, kind, body, next_action, blockers, refs, duration_min,
-           created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           work_date, ai_name, commit_ref, full_note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(c.ws, id(r, 'id'), id(r, 'projectId'), c.userId, r.kind === 'session' ? 'session' : 'entry',
         str(r, 'body', { max: 10_000, allowEmpty: true, keepSpace: true }) ?? '', str(r, 'nextAction', { max: MAX_NEXT_ACTION_LENGTH, allowEmpty: true }) || null,
         str(r, 'blockers', { max: 5000, allowEmpty: true }) || null, str(r, 'refs', { max: 5000, allowEmpty: true }) || null,
-        int(r, 'durationMin', 0, 1440, false), instant(r, 'createdAt'), instant(r, 'updatedAt')));
+        int(r, 'durationMin', 0, 1440, false), dateField(r, 'workDate') ?? null,
+        str(r, 'aiName', { max: MAX_NAME_LENGTH, allowEmpty: true }) || null, str(r, 'commit', { max: MAX_COMMIT_LENGTH, allowEmpty: true }) || null,
+        str(r, 'fullNote', { max: MAX_FULL_NOTE_LENGTH, allowEmpty: true, keepSpace: true }) || null, instant(r, 'createdAt'), instant(r, 'updatedAt')));
+    } else if (k === 'questions') {
+      const status = oneOf(r, 'status', QUESTION_STATES);
+      if (!status) throw badRequest('A question in the import has an unknown status.');
+      statements.push(db.prepare(
+        `INSERT INTO questions (workspace_id, id, project_id, author_id, question, status, answer, asked_by, answered_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(c.ws, id(r, 'id'), id(r, 'projectId'), c.userId, str(r, 'question', { max: MAX_QUESTION_LENGTH, required: true }), status,
+        str(r, 'answer', { max: MAX_ANSWER_LENGTH, allowEmpty: true }) || null, str(r, 'askedBy', { max: MAX_NAME_LENGTH, allowEmpty: true }) || null,
+        instant(r, 'answeredAt', false), instant(r, 'createdAt'), instant(r, 'updatedAt')));
     } else if (k === 'assets') {
       // Recorded as pending; the page uploads the original and a fresh thumbnail next.
       const assetId = id(r, 'id')!;

@@ -1,5 +1,7 @@
 import type { SessionInfo } from '../../shared/types';
 
+export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 const TEST_USER_KEY = 'sas.localTestUser';
 
 /** Local test identity (local development only; the server refuses it elsewhere). */
@@ -72,7 +74,8 @@ export function isSignInRedirect(res: Response): boolean {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, idempotencyKey?: string, fresh = false): Promise<T> {
-  const headers: Record<string, string> = { 'x-test-user': getTestUser() };
+  // The zone tells the studio which day a session was saved on. A header, so saved copies keep their address.
+  const headers: Record<string, string> = { 'x-test-user': getTestUser(), 'x-time-zone': deviceZone() };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (idempotencyKey) headers['idempotency-key'] = idempotencyKey;
   // Saved copies are per local test identity too, so switching testers never mixes data.

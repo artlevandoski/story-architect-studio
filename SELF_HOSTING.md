@@ -134,6 +134,15 @@ Pull the new image and recreate the container. On Unraid, use **Docker → Check
 
 To go back to an older version after a database update, restore the matching `before-…` copy as well. An older version refuses to open newer data, so it cannot damage it.
 
+## Add a note from an AI
+
+This works with a note from any AI, and the studio never contacts one. The note needs a "Studio summary" block; without it, you can keep the text as a plain journal entry.
+
+1. Open the project and press **Add AI note**.
+2. Paste the note, or choose or drop a .md or .txt file. Press **Review note**.
+3. Check the changes. Untick or edit anything you do not want, then press **Add to** your project.
+4. If something looks wrong, press **Undo** before you close the window.
+
 ## Reaching it away from home
 
 Plain HTTP is for your home network only. Installing the studio on a phone, opening it offline and device notifications all need HTTPS. Use one of these:

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { copyText } from '../device';
 import { useResource, useStudio, useWrite } from '../data';
+import { latestSession } from '../../../shared/journal';
 import { api } from '../api';
 import { Link, useRoute } from '../router';
 import { Dialog, Empty, ErrorRetry, Icon, Loading, SaveError, TaskRow } from '../ui';
@@ -10,14 +12,18 @@ import { EditButtons, ItemCard, TAB_FOR_KIND, useItemDialogs } from '../items';
 import { TrashButton } from '../trash';
 import { Markdown } from '../markdown';
 import { CalendarView } from './Calendar';
-import { ArtworkTab, DecisionsTab, JournalEntryActions, JournalTab, LinksTab, NotesTab, PinToggle } from './ProjectTabs';
+import { ArtworkTab, DecisionsTab, JournalTab, LinksTab, NotesTab, PinToggle } from './ProjectTabs';
+import { Overview, TaskTypeFilter, filterTasks, type TaskFilter } from './Overview';
+import { QuestionsTab } from './Questions';
+import { AddNote } from '../noteForm';
+import { firstLine, splitNextAction } from '../../../shared/nextAction';
 import { newId } from '../../../shared/ids';
 import {
-  ITEM_KIND_LABELS, MAX_LAST_ACTION_LENGTH, MAX_NEXT_ACTION_LENGTH, PROJECT_STATES, PROJECT_STATE_LABELS,
+  PROJECT_STATES, PROJECT_STATE_LABELS,
   type Item, type Pin, type Project, type ProjectDetail, type Task, type TrashEntry,
 } from '../../../shared/types';
 
-const TABS = ['Overview', 'Board', 'Tasks', 'Calendar', 'Ideas', 'Notes', 'Artwork', 'Links', 'Decisions', 'Journal'] as const;
+const TABS = ['Overview', 'Board', 'Tasks', 'Questions', 'Calendar', 'Ideas', 'Notes', 'Artwork', 'Links', 'Decisions', 'Journal'] as const;
 const ALL: readonly string[] = TABS;
 
 export function ProjectView({ id }: { id: string }) {
@@ -27,6 +33,7 @@ export function ProjectView({ id }: { id: string }) {
   const tabBar = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [ending, setEnding] = useState(false);
+  const [noting, setNoting] = useState(false);
   const fav = useWrite();
   const tab = ALL.includes(search.get('tab') ?? '') ? search.get('tab')! : 'Overview';
   const setTab = (t: string) => navigate(`/projects/${id}?tab=${t}`, { replace: true });
@@ -52,6 +59,10 @@ export function ProjectView({ id }: { id: string }) {
   }
   if (!detail.data) return <div className="page"><Loading /></div>;
   const { project, items, pins, tasks, journal } = detail.data;
+  // A copy saved on this device by an older version has no lastSession.
+  const lastSession = detail.data.lastSession ?? latestSession(journal);
+  const questions = detail.data.questions ?? [];
+  const next = splitNextAction(project);
   const projects = all.data ?? [project];
   const count = items.length;
   const toggleFavorite = () => fav.run('PATCH', `/projects/${project.id}`, { favorite: !project.favorite, revision: project.revision });
@@ -67,15 +78,21 @@ export function ProjectView({ id }: { id: string }) {
             <p className="banner-meta"><span className="pill">{PROJECT_STATE_LABELS[project.state]}</span> {project.type} · {count} {count === 1 ? 'item' : 'items'}</p>
           </div>
           {project.description && <p className="banner-description pre">{project.description}</p>}
-          <div className="banner-left-off">
-            <span className="banner-label">Where you left off</span>
-            {project.lastAction ? <p className="pre clamp">{project.lastAction}</p>
-              : project.nextAction ? <p className="pre clamp"><strong>Next:</strong> {project.nextAction}</p> : (
+          {/* The Overview shows these in full right below. */}
+          {tab !== 'Overview' && <div className="banner-left-off">
+            {next && (
+              <>
+                <span className="banner-label">Next action</span>
+                <p className="clamp short">{next.action}</p>
+              </>
+            )}
+            {(project.lastAction || !next) && <span className="banner-label">Where you left off</span>}
+            {project.lastAction ? <p className="clamp short">{firstLine(project.lastAction)}</p> : !next && (
               <p className="muted">Nothing recorded yet.{' '}
-                {tab !== 'Overview' && <button type="button" className="link-btn" onClick={() => setTab('Overview')}>Add it in Overview</button>}
+                <button type="button" className="link-btn" onClick={() => setTab('Overview')}>Add it in Overview</button>
               </p>
             )}
-          </div>
+          </div>}
         </div>
         {(project.githubUrl || project.websiteUrl) && (
           <div className="row tight wrap banner-links">
@@ -93,6 +110,7 @@ export function ProjectView({ id }: { id: string }) {
         )}
         <div className="row tight wrap banner-actions">
           <SessionButtons project={project} onEnd={() => setEnding(true)} />
+          <button type="button" className="btn small" onClick={() => setNoting(true)}><Icon name="note" size={16} /> Add AI note</button>
           <button type="button" className="btn small" onClick={() => setEditing(true)}><Icon name="edit" size={16} /> Edit project</button>
           <button type="button" className="btn small" onClick={toggleFavorite} disabled={fav.pending} aria-pressed={project.favorite}>
             <Icon name="star" size={16} /> {project.favorite ? 'Favorite' : 'Add to favorites'}
@@ -112,23 +130,27 @@ export function ProjectView({ id }: { id: string }) {
       </div>
 
       <div role="tabpanel" aria-label={tab}>
-        {tab === 'Overview' && <Overview project={project} pins={pins} tasks={tasks} projects={projects} items={items} journal={journal} onEnd={() => setEnding(true)} />}
+        {tab === 'Overview' && <Overview project={project} pins={pins} tasks={tasks} projects={projects} items={items} last={lastSession} questions={questions} />}
         {tab === 'Board' && <Board project={project} pins={pins} items={items} />}
         {tab === 'Tasks' && <ProjectTasks project={project} projects={projects} tasks={tasks} />}
+        {tab === 'Questions' && <QuestionsTab project={project} questions={questions} />}
         {tab === 'Calendar' && <CalendarView projectId={project.id} projects={projects} />}
         {tab === 'Ideas' && <Ideas project={project} items={items} pins={pins} />}
         {tab === 'Notes' && <NotesTab project={project} items={items} pins={pins} />}
         {tab === 'Artwork' && <ArtworkTab project={project} items={items} pins={pins} projects={projects} />}
         {tab === 'Links' && <LinksTab project={project} items={items} pins={pins} projects={projects} />}
         {tab === 'Decisions' && <DecisionsTab project={project} items={items} />}
-        {tab === 'Journal' && <JournalTab project={project} journal={journal} />}
+        {tab === 'Journal' && <JournalTab project={project} journal={journal} lastSession={lastSession} onAddNote={() => setNoting(true)} />}
       </div>
 
       <Dialog open={editing} title="Edit project" onClose={() => setEditing(false)}>
         <ProjectEditForm project={project} items={items} onDone={() => setEditing(false)} />
       </Dialog>
+      <Dialog open={noting} title="Add AI note" wide onClose={() => setNoting(false)}>
+        <AddNote project={project} onDone={() => setNoting(false)} />
+      </Dialog>
       <Dialog open={ending} title="End session" onClose={() => setEnding(false)}>
-        <SessionForm project={project} onDone={() => setEnding(false)} />
+        <SessionForm project={project} lastSession={lastSession} onDone={() => setEnding(false)} />
       </Dialog>
     </div>
   );
@@ -212,6 +234,17 @@ function ProjectEditForm({ project, items, onDone }: { project: Project; items: 
           <button type="button" className="btn primary" onClick={() => save(undefined, conflict.revision)}>Save my changes over it</button>
         </div>
       )}
+      <div className="field">
+        <label htmlFor="edit-id">Project ID</label>
+        <div className="row tight">
+          <input id="edit-id" className="project-id" readOnly value={project.id} onFocus={(e) => e.target.select()} aria-describedby="edit-id-help" />
+          <button type="button" className="btn" onClick={async () => {
+            if (await copyText(project.id)) toast('Project ID copied');
+            else { document.querySelector<HTMLInputElement>('#edit-id')?.select(); toast('Could not copy. The ID is selected: copy it from there.'); }
+          }}>Copy project ID</button>
+        </div>
+        <span id="edit-id-help" className="muted small">For the “Story Architect Studio ID” line in the project's README.</span>
+      </div>
       <SaveError error={conflict ? null : w.error} onRetry={save} />
       <button className="btn primary" disabled={w.pending}>{w.pending ? 'Saving…' : 'Save project'}</button>
       <TrashButton what="project" id={project.id} title={project.name} onDone={() => { onDone(); navigate('/projects'); }} />
@@ -266,115 +299,6 @@ function LogoField({ project, name, artwork, value, onChange }: {
   );
 }
 
-function Overview({ project, pins, tasks, projects, items, journal, onEnd }: {
-  project: Project; pins: Pin[]; tasks: Task[]; projects: Project[]; items: Item[]; journal: ProjectDetail['journal']; onEnd: () => void;
-}) {
-  const w = useWrite();
-  const { toast } = useStudio();
-  const { navigate } = useRoute();
-  const showTab = (t: string) => navigate(`/projects/${project.id}?tab=${t}`, { replace: true });
-  const dialogs = useItemDialogs({ onShowTab: (i) => showTab(TAB_FOR_KIND[i.kind]) });
-  const [lastAction, setLastAction] = useState(project.lastAction ?? '');
-  const [next, setNext] = useState(project.nextAction ?? '');
-  const [state, setState] = useState(project.state);
-  // Ending a session or an edit elsewhere changes these: follow along, but keep anything typed here.
-  const saved = useRef(project);
-  useEffect(() => {
-    const was = saved.current;
-    saved.current = project;
-    setLastAction((v) => (v === (was.lastAction ?? '') ? project.lastAction ?? '' : v));
-    setNext((v) => (v === (was.nextAction ?? '') ? project.nextAction ?? '' : v));
-    setState((v) => (v === was.state ? project.state : v));
-  }, [project]);
-  const dirty = lastAction.trim() !== (project.lastAction ?? '') || next.trim() !== (project.nextAction ?? '') || state !== project.state;
-  const save = async (e?: FormEvent) => {
-    e?.preventDefault();
-    const r = await w.run('PATCH', `/projects/${project.id}`, { lastAction, nextAction: next, state, revision: project.revision });
-    if (r) {
-      setLastAction(lastAction.trim());
-      setNext(next.trim());
-      toast('Saved');
-    }
-  };
-  const open = tasks.filter((t) => !t.completedAt);
-  const last = journal.find((j) => j.kind === 'session');
-  const decisions = items.filter((i) => i.kind === 'decision' && i.approval === 'approved');
-  return (
-    <div className="split">
-      <div className="stack">
-        <section className="card stack" aria-labelledby="last-h">
-          <div className="row wrap"><h2 id="last-h">Last session</h2><div className="row tight"><SessionButtons project={project} onEnd={onEnd} /></div></div>
-          {last ? (
-            <>
-              <p className="muted small">{new Date(last.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {last.authorName}{last.durationMin !== null && ` · ${formatMinutes(last.durationMin)}`}</p>
-              {last.body && <p className="pre">{last.body}</p>}
-              {last.blockers && <p><strong>Blockers:</strong> {last.blockers}</p>}
-              {last.refs && <p><strong>References:</strong> {last.refs}</p>}
-              <JournalEntryActions entry={last} label="last session summary" />
-            </>
-          ) : <p className="muted">No session recorded yet. End a session to leave yourself a summary for next time.</p>}
-        </section>
-        <form className="card stack" onSubmit={save}>
-          <h2>Where you left off</h2>
-          <label className="field">Last Action
-            <textarea value={lastAction} onChange={(e) => setLastAction(e.target.value)} rows={4} maxLength={MAX_LAST_ACTION_LENGTH}
-              placeholder="What did you do last?" aria-describedby="last-action-help" />
-            <span id="last-action-help" className="muted small">Shown on the banner. Ending a session fills it in.</span>
-          </label>
-          <label className="field">Next Action
-            <textarea value={next} onChange={(e) => setNext(e.target.value)} rows={7} maxLength={MAX_NEXT_ACTION_LENGTH}
-              placeholder="What comes next? Add as much detail as you need." />
-          </label>
-          <label className="field">Project Status
-            <select value={state} onChange={(e) => setState(e.target.value as Project['state'])}>
-              {PROJECT_STATES.map((s) => <option key={s} value={s}>{PROJECT_STATE_LABELS[s]}</option>)}
-            </select>
-          </label>
-          {w.error?.code === 'conflict' && <p className="save-error" role="alert">This project changed elsewhere. Reload to see the latest version; your text is still here.</p>}
-          <SaveError error={w.error?.code === 'conflict' ? null : w.error} onRetry={save} />
-          <button className="btn primary" disabled={!dirty || w.pending}>{w.pending ? 'Saving…' : 'Save'}</button>
-        </form>
-        <section className="card">
-          <h2>Approved decisions</h2>
-          {decisions.length ? <ul className="mini-pins">{decisions.slice(0, 6).map((d) => <li key={d.id}><Icon name="decision" size={16} /> {d.title}</li>)}</ul>
-            : <p className="muted">No approved decisions yet.</p>}
-        </section>
-      </div>
-      <div className="stack">
-        <section className="card">
-          <h2>Project tasks</h2>
-          {open.length ? <ul className="tasks">{open.map((t) => <TaskRow key={t.id} task={t} projects={projects} showProject={false} />)}</ul>
-            : <p className="muted">No open tasks.</p>}
-        </section>
-        <section className="card">
-          <h2>Pinned</h2>
-          {pins.length ? (
-            <ul className="mini-pins">
-              {pins.slice(0, 6).map((p) => (
-                <li key={p.id}>
-                  <Icon name="pin" size={16} />
-                  {p.item.kind === 'link' && p.item.link ? (
-                    <a href={p.item.link.url} target="_blank" rel="noopener noreferrer" className="mini-pin-open">
-                      <span className="mini-pin-title">{p.item.title}</span> <Icon name="external" size={14} /><span className="sr-only"> (opens in a new tab)</span>
-                    </a>
-                  ) : (
-                    <button type="button" className="mini-pin-open" onClick={() => dialogs.view(p.item)}>
-                      <span className="mini-pin-title">{p.item.title}</span>
-                    </button>
-                  )}
-                  <span className="muted small mini-pin-kind">{ITEM_KIND_LABELS[p.item.kind]}</span>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="muted">Nothing pinned yet.</p>}
-          {pins.length > 6 && <button type="button" className="link-btn small" onClick={() => showTab('Board')}>All {pins.length} on the Board</button>}
-          {dialogs.element}
-        </section>
-      </div>
-    </div>
-  );
-}
-
 function MovePin({ project, pin, first, last }: { project: Project; pin: Pin; first: boolean; last: boolean }) {
   const w = useWrite();
   const move = (direction: 'earlier' | 'later') => w.run('POST', `/projects/${project.id}/pins/${pin.id}/move`, { direction });
@@ -423,11 +347,14 @@ function Board({ project, pins, items }: { project: Project; pins: Pin[]; items:
 function ProjectTasks({ project, projects, tasks }: { project: Project; projects: Project[]; tasks: Task[] }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
+  const [filter, setFilter] = useState<TaskFilter>('all');
+  const shown = filterTasks(tasks, filter);
   return (
     <>
       <div className="row"><h2>Tasks</h2><button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" /> Task</button></div>
-      {tasks.length ? <ul className="tasks">{tasks.map((t) => <TaskRow key={t.id} task={t} projects={projects} showProject={false} onEdit={setEditing} />)}</ul>
-        : <Empty>No tasks yet. Add one with a due date to see it on the calendar.</Empty>}
+      {tasks.length > 0 && <TaskTypeFilter tasks={tasks} value={filter} onChange={setFilter} />}
+      {shown.length ? <ul className="tasks">{shown.map((t) => <TaskRow key={t.id} task={t} projects={projects} showProject={false} onEdit={setEditing} />)}</ul>
+        : tasks.length ? <Empty>No {filter === 'test' ? 'tests' : 'to-dos'} here.</Empty> : <Empty>No tasks yet. Add one with a due date to see it on the calendar.</Empty>}
       <Dialog open={adding} title={`Add task to ${project.name}`} onClose={() => setAdding(false)}>
         <TaskForm projects={projects} defaultProjectId={project.id} onDone={() => setAdding(false)} />
       </Dialog>

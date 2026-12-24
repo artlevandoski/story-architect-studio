@@ -26,8 +26,8 @@ export function useMoveToTrash() {
       toast('Could not restore: ' + (e instanceof Error ? e.message : 'try the Trash page.'));
     }
   };
-  const move = async (what: 'project' | 'item' | 'journal', id: string, title: string): Promise<boolean> => {
-    const r = await w.run(`POST`, `/${what === 'project' ? 'projects' : what === 'item' ? 'items' : 'journal'}/${id}/trash`, {});
+  const move = async (what: 'project' | 'item' | 'journal' | 'question', id: string, title: string): Promise<boolean> => {
+    const r = await w.run(`POST`, `/${{ project: 'projects', item: 'items', journal: 'journal', question: 'questions' }[what]}/${id}/trash`, {});
     if (!r) return false;
     toast(`Moved “${title}” to the trash`, { label: 'Undo', run: () => void undo(id) });
     return true;
@@ -44,17 +44,17 @@ export function TrashButton({ what, id, title, onDone }: { what: 'project' | 'it
         <Icon name="trash" size={16} /> Move to trash
       </button>
       <span className="muted small">
-        {what === 'project' ? 'Its ideas, tasks, artwork, journal and events go with it. ' : ''}You can restore it from Trash for 30 days.
+        {what === 'project' ? 'Its ideas, tasks, artwork, journal, questions and events go with it. ' : ''}You can restore it from Trash for 30 days.
       </span>
       {t.error && <p className="save-error" role="alert">{t.error.message}</p>}
     </div>
   );
 }
 
-const ENTITY_LABEL: Record<TrashEntry['entity'], string> = { project: 'Project', item: 'Item', event: 'Event', journal: 'Journal' };
+const ENTITY_LABEL: Record<TrashEntry['entity'], string> = { project: 'Project', item: 'Item', event: 'Event', journal: 'Journal', question: 'Question' };
 const KIND_LABEL: Record<string, string> = {
   idea: 'Idea', note: 'Note', task: 'Task', artwork: 'Artwork', link: 'Link', decision: 'Decision',
-  session: 'Session summary', entry: 'Entry',
+  session: 'Session summary', entry: 'Entry', open: 'Open', answered: 'Answered', dismissed: 'Dismissed',
   appointment: 'Appointment', meeting: 'Meeting', milestone: 'Milestone', release: 'Release', work_session: 'Work session', reminder: 'Reminder',
 };
 // Shown in this device's time zone (the stored instants are UTC).
@@ -65,7 +65,7 @@ export function TrashView() {
   return (
     <div className="page">
       <h1>Trash</h1>
-      <p className="muted">Deleted projects, items, events and journal entries stay here for 30 days and can be restored with everything that went with them. After that they are removed for good.</p>
+      <p className="muted">Deleted projects, items, events, journal entries and questions stay here for 30 days and can be restored with everything that went with them. After that they are removed for good.</p>
       {list.error ? <ErrorRetry error={list.error} onRetry={list.reload} what="the trash" />
         : !list.data ? <Loading />
         : !list.data.length ? <Empty><p><strong>The trash is empty.</strong> Things you delete appear here for 30 days.</p></Empty>

@@ -1,4 +1,4 @@
-// Trash: projects, items and events can be moved to the trash and restored for
+// Trash: projects, items, events, journal entries and questions can be moved to the trash and restored for
 // 30 days, after which they are removed for good (DATA_PROTECTION.md).
 //
 // Moving something to the trash sets deleted_at on it and on everything that
@@ -15,7 +15,7 @@ import type { JournalEntry, TrashEntry } from '../../shared/types';
 export const TRASH_DAYS = 30;
 const PURGE_PER_REQUEST = 20;
 
-type Entity = 'project' | 'item' | 'event' | 'journal';
+type Entity = TrashEntry['entity'];
 interface Fragment { sql: string; binds: unknown[] }
 
 /** The rows that belong to a trashed entity, per table, as WHERE fragments. */
@@ -29,6 +29,7 @@ function scopeOf(ws: string, entity: Entity, entityId: string): Record<string, F
       assets: { sql: `item_id IN ${items.sql}`, binds: items.binds },
       pins: { sql: `(project_id = ? OR item_id IN ${items.sql})`, binds: [entityId, ...items.binds] },
       journal_entries: { sql: 'project_id = ?', binds: [entityId] },
+      questions: { sql: 'project_id = ?', binds: [entityId] },
       events: { sql: `(project_id = ? OR task_id IN ${items.sql})`, binds: [entityId, ...items.binds] },
     };
   }
@@ -41,11 +42,11 @@ function scopeOf(ws: string, entity: Entity, entityId: string): Record<string, F
       events: { sql: 'task_id = ?', binds: [entityId] },
     };
   }
-  if (entity === 'journal') return {};
+  if (entity === 'journal' || entity === 'question') return {};
   return { events: { sql: 'series_id = ?', binds: [entityId] } };
 }
 
-const MAIN_TABLE: Record<Entity, string> = { project: 'projects', item: 'items', event: 'events', journal: 'journal_entries' };
+const MAIN_TABLE: Record<Entity, string> = { project: 'projects', item: 'items', event: 'events', journal: 'journal_entries', question: 'questions' };
 
 /**
  * Statements that move an entity's children to the trash with timestamp t.
@@ -90,7 +91,7 @@ async function trashOne(c: Ctx, entity: Entity, row: Row | null, kind: string, t
   };
 }
 
-/** Moves a project, with its items, tasks, artwork, pins, journal and events, to the trash. */
+/** Moves a project, with its items, tasks, artwork, pins, journal, questions and events, to the trash. */
 on('POST', '/projects/:id/trash', (c) => write(c, 'project.trash', async () => {
   const r = await c.env.DB.prepare('SELECT id, name, type FROM projects WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL')
     .bind(c.ws, c.params[0]!).first<Row>();
@@ -106,9 +107,16 @@ on('POST', '/items/:id/trash', (c) => write(c, 'item.trash', async () => {
 
 /** Moves one journal entry (a session summary or a free entry) to the trash. */
 on('POST', '/journal/:id/trash', (c) => write(c, 'journal.trash', async () => {
-  const r = await c.env.DB.prepare('SELECT id, kind, body, created_at, project_id FROM journal_entries WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL')
+  const r = await c.env.DB.prepare('SELECT id, kind, body, work_date, created_at, project_id FROM journal_entries WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL')
     .bind(c.ws, c.params[0]!).first<Row>();
   return trashOne(c, 'journal', r, String(r?.kind ?? ''), journalTitle(r), r ? String(r.project_id) : null);
+}));
+
+/** Moves one question to the trash. A decision saved from its answer stays. */
+on('POST', '/questions/:id/trash', (c) => write(c, 'question.trash', async () => {
+  const r = await c.env.DB.prepare('SELECT id, status, question, project_id FROM questions WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL')
+    .bind(c.ws, c.params[0]!).first<Row>();
+  return trashOne(c, 'question', r, String(r?.status ?? ''), String(r?.question ?? '').replace(/\s+/g, ' '), r ? String(r.project_id) : null);
 }));
 
 /** A readable name for a journal entry in the trash: its first line, else its date. */
@@ -116,7 +124,7 @@ function journalTitle(r: Row | null): string {
   if (!r) return '';
   const first = String(r.body ?? '').split('\n').map((l) => l.trim()).find(Boolean);
   const label = r.kind === 'session' ? 'Session summary' : 'Journal entry';
-  return first ? `${label}: ${first.slice(0, 120)}` : `${label}, ${String(r.created_at).slice(0, 10)}`;
+  return first ? `${label}: ${first.slice(0, 120)}` : `${label}, ${String(r.work_date ?? r.created_at).slice(0, 10)}`;
 }
 
 /**
@@ -151,7 +159,7 @@ on('POST', '/items/:id/implement', (c) => write(c, 'idea.implement', async () =>
   ).bind(c.ws, journalId, projectId, c.userId, entryBody, t, t, c.ws, String(r.id), t));
   const journal: JournalEntry = {
     id: journalId, projectId, authorId: c.userId, authorName: author?.display_name ?? '', kind: 'entry',
-    body: entryBody, nextAction: null, blockers: null, refs: null, durationMin: null, createdAt: t, revision: 1,
+    body: entryBody, nextAction: null, blockers: null, refs: null, durationMin: null, workDate: null, aiName: null, commit: null, hasFullNote: false, createdAt: t, revision: 1,
   };
   return { ...plan, body: { idea: String(r.id), deletedAt: t, journal } };
 }));
@@ -224,11 +232,11 @@ interface PurgePlan { statements: D1PreparedStatement[]; objectKeys: string[] }
 
 /** Everything needed to remove an entity and what belongs to it for good. */
 async function purgePlan(db: D1Database, ws: string, entity: Entity, entityId: string): Promise<PurgePlan> {
-  if (entity === 'journal') {
+  if (entity === 'journal' || entity === 'question') {
     return {
       statements: [
-        db.prepare('DELETE FROM journal_entries WHERE workspace_id = ? AND id = ?').bind(ws, entityId),
-        db.prepare("DELETE FROM trash WHERE workspace_id = ? AND entity = 'journal' AND entity_id = ?").bind(ws, entityId),
+        db.prepare(`DELETE FROM ${MAIN_TABLE[entity]} WHERE workspace_id = ? AND id = ?`).bind(ws, entityId),
+        db.prepare('DELETE FROM trash WHERE workspace_id = ? AND entity = ? AND entity_id = ?').bind(ws, entity, entityId),
       ],
       objectKeys: [],
     };
@@ -270,6 +278,7 @@ async function purgePlan(db: D1Database, ws: string, entity: Entity, entityId: s
   if (entity === 'project') {
     statements.push(
       del('journal_entries', 'project_id = ?', [entityId]),
+      del('questions', 'project_id = ?', [entityId]),
       del('trash', `project_id = ? OR (entity = 'project' AND entity_id = ?)`, [entityId, entityId]),
       del('items', 'project_id = ?', [entityId]),
       del('projects', 'id = ?', [entityId]),

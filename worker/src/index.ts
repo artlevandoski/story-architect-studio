@@ -1,6 +1,8 @@
 import { handleApi } from './api';
 // Route modules register themselves with the API router.
 import './studio';
+import './questions';
+import './notes';
 import './media';
 import './importer';
 import './calendar';

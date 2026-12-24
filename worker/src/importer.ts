@@ -84,7 +84,7 @@ on('POST', '/import/commit', (c) => write(c, 'import.prototype', async () => {
     if (it.kind === 'task') {
       const task: Task = {
         id: it.id, projectId: it.projectId, title: it.title, dueDate: null, priority: 'normal',
-        completedAt: it.done ? t : null, createdAt: at, updatedAt: at, revision: 1, sourceItemId: null, recurrence: null, nextDue: null,
+        completedAt: it.done ? t : null, createdAt: at, updatedAt: at, revision: 1, sourceItemId: null, type: 'todo', details: '', recurrence: null, nextDue: null,
       };
       statements.push(...createTaskStatements(db, c.ws, task));
       continue;

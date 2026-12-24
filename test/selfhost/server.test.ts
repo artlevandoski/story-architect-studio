@@ -188,6 +188,24 @@ describe('data folder', () => {
     expect(existsSync(join(copies, 'daily-2027-01-09.sqlite'))).toBe(true);
   });
 
+  it('updates data from before questions and steps existed without losing anything', () => {
+    const dir = join(root, 'migrations-11'), copies = join(root, 'copies-11');
+    mkdirSync(dir);
+    for (const f of migrationFiles('migrations').filter((x) => x < '0012')) cpSync(join('migrations', f), join(dir, f));
+    const db = new Database(join(root, 'm11.sqlite'));
+    open.push(db);
+    migrate(db, dir, copies);
+    db.sqlite.exec(`INSERT INTO workspaces (id, name, created_at, updated_at) VALUES ('w', 'Kept', 'x', 'x');
+      INSERT INTO users (id, idp, subject, display_name, created_at) VALUES ('u', 'i', 's', 'Robin', 'x');
+      INSERT INTO projects (workspace_id, id, name, type, color, next_action, created_at, updated_at) VALUES ('w', 'p', 'P', 'General', '#7BF2BD', 'Do' || char(10) || 'step', 'x', 'x');
+      INSERT INTO trash (workspace_id, id, entity, entity_id, kind, title, project_id, deleted_at, deleted_by, purge_after) VALUES ('w', 't', 'journal', 'j', 'entry', 'Old', 'p', 'x', 'u', 'y');`);
+    expect(migrate(db, 'migrations', copies).applied).toEqual(['0012_ai_notes.sql', '0013_question_trash.sql']);
+    expect({ ...db.sqlite.prepare('SELECT next_action, next_steps, standing_date FROM projects').get() }).toEqual({ next_action: 'Do\nstep', next_steps: null, standing_date: null });
+    expect({ ...db.sqlite.prepare('SELECT * FROM trash').get() }).toEqual({
+      workspace_id: 'w', id: 't', entity: 'journal', entity_id: 'j', kind: 'entry', title: 'Old', project_id: 'p', deleted_at: 'x', deleted_by: 'u', purge_after: 'y',
+    });
+  });
+
   it('never reads or writes outside the artwork folder, and refuses damaged files', async () => {
     const f = new FileStore(join(root, 'media'));
     for (const k of ['../x', 'a/../../x', '/etc/passwd', 'a\\..\\x', 'a//b', '.hidden', 'C:/x']) await expect(f.get(k), k).rejects.toThrow('Unsafe');

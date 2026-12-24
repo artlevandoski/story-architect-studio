@@ -5,9 +5,9 @@ import { Empty, ErrorRetry, Icon, Loading } from '../ui';
 import { ITEM_KIND_LABELS, type Project, type SearchResult } from '../../../shared/types';
 
 const TAB_FOR: Record<string, string> = {
-  idea: 'Ideas', note: 'Notes', artwork: 'Artwork', link: 'Links', decision: 'Decisions', task: 'Tasks', journal: 'Journal',
+  idea: 'Ideas', note: 'Notes', artwork: 'Artwork', link: 'Links', decision: 'Decisions', task: 'Tasks', journal: 'Journal', question: 'Questions',
 };
-const label = (t: SearchResult['type']) => (t === 'project' ? 'Project' : t === 'journal' ? 'Journal' : ITEM_KIND_LABELS[t]);
+const label = (t: SearchResult['type']) => (t === 'project' ? 'Project' : t === 'journal' ? 'Journal' : t === 'question' ? 'Question' : ITEM_KIND_LABELS[t]);
 
 function target(r: SearchResult): string {
   if (r.type === 'project') return `/projects/${r.id}`;
@@ -61,7 +61,7 @@ export function SearchView() {
         <input id="search-page" type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Titles, notes, #tags…" maxLength={100} autoFocus />
         <button className="btn primary">Search</button>
       </form>
-      {q.trim().length < 2 ? <p className="muted">Type at least two characters. Search covers project names, titles, notes, tags and journal entries in your studio only.</p> :
+      {q.trim().length < 2 ? <p className="muted">Type at least two characters. Search covers project names, titles, notes, tags, questions, journal entries and full notes in your studio only.</p> :
         results.error ? <ErrorRetry error={results.error} onRetry={results.reload} what="results" /> :
           !results.data ? <Loading label="Searching…" /> : results.data.length === 0 ? <Empty>Nothing matches “{q}”.</Empty> : (
             <>

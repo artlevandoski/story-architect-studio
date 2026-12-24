@@ -68,3 +68,26 @@ export function installLeaveGuard() {
     e.returnValue = '';
   });
 }
+
+/**
+ * Copies text. The clipboard API needs https or localhost, so a studio opened
+ * over plain http on the home network uses the older way. False when neither works.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch { /* fall through to the older way */ }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('aria-hidden', 'true');
+  area.style.cssText = 'position:fixed;opacity:0';
+  // Inside an open dialog, anything outside it cannot take focus.
+  const back = document.activeElement as HTMLElement | null;
+  (document.querySelector('dialog[open]') ?? document.body).append(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  area.remove();
+  back?.focus();
+  return ok;
+}

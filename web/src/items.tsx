@@ -6,6 +6,7 @@ import { api } from './api';
 import { AssetImage, saveBlob } from './media';
 import { artworkFileName } from '../../shared/exportFormat';
 import { TrashButton } from './trash';
+import { NameField } from './projectForms';
 import {
   APPROVAL_LABELS, ARTWORK_LABELS, DECISION_STATES, ITEM_KIND_LABELS, type AssetInfo, type Item, type RevisionEntry,
 } from '../../shared/types';
@@ -75,6 +76,7 @@ export function ItemCard({ item, children, onOpen, full = false }: { item: Item;
         <span className="tag">{ITEM_KIND_LABELS[item.kind]}</span>
         <Approval value={item.approval} />
         {item.link?.private && <span className="pill">Private</span>}
+        {item.decidedBy && <span className="muted small">by {item.decidedBy}</span>}
       </div>
       <h3>{onOpen && item.kind !== 'artwork' ? <button type="button" className="link-btn" onClick={onOpen}>{item.title}</button> : item.title}</h3>
       <LinkOut item={item} />
@@ -101,6 +103,7 @@ export function ItemEditor({ item, onDone }: { item: Item; onDone: () => void })
   const [body, setBody] = useState(item.body);
   const [tags, setTags] = useState(item.tags.join(', '));
   const [approval, setApproval] = useState(item.approval ?? '');
+  const [decidedBy, setDecidedBy] = useState(item.decidedBy ?? '');
   const [url, setUrl] = useState(item.link?.url ?? '');
   const [isPrivate, setPrivate] = useState(!!item.link?.private);
   const [previewing, setPreviewing] = useState(false);
@@ -110,6 +113,7 @@ export function ItemEditor({ item, onDone }: { item: Item; onDone: () => void })
     e?.preventDefault();
     const change: Record<string, unknown> = { revision, title, body, tags: parseTags(tags) };
     if (item.kind === 'artwork' || item.kind === 'decision') change.approval = approval || null;
+    if (item.kind === 'decision') change.decidedBy = decidedBy;
     if (item.kind === 'link') { change.url = url; change.private = isPrivate; }
     const r = await w.run<Item>('PATCH', `/items/${item.id}`, change);
     if (r) { toast('Saved'); onDone(); }
@@ -134,6 +138,7 @@ export function ItemEditor({ item, onDone }: { item: Item; onDone: () => void })
           </select>
         </label>
       )}
+      {item.kind === 'decision' && <NameField id="edit-decided" label="Who made it" value={decidedBy} onChange={setDecidedBy} />}
       <div className="field">
         <div className="row tight">
           <label htmlFor={'body-' + item.id}>{item.kind === 'artwork' ? 'Caption' : item.kind === 'decision' ? 'Reasoning' : 'Text'} <span className="muted small">(Markdown)</span></label>
@@ -216,6 +221,7 @@ function ItemViewer({ item, onEdit, onShowTab, tabName }: { item: Item; onEdit: 
         <span className="tag">{ITEM_KIND_LABELS[item.kind]}</span>
         <Approval value={item.approval} />
         {item.link?.private && <span className="pill">Private</span>}
+        {item.decidedBy && <span className="muted small">by {item.decidedBy}</span>}
       </div>
       {item.kind === 'artwork' && <AssetImage assetId={item.asset?.id} alt={item.title} part="original" className="viewer-art" />}
       <LinkOut item={item} />

@@ -4,10 +4,10 @@
 // authorized media route and checks it against the digest listed here.
 import { json } from './http';
 import { cleanType, typeColor } from '../../shared/projectTypes';
-import { on, s, type Row } from './api';
+import { on, s, toStanding, type Row } from './api';
 import {
   EXPORT_FORMAT, EXPORT_SCHEMA, EXPORT_VERSION,
-  type ExportAsset, type ExportData, type ExportEvent, type ExportItem, type ExportJournal, type ExportProject,
+  type ExportAsset, type ExportData, type ExportEvent, type ExportItem, type ExportJournal, type ExportProject, type ExportQuestion,
 } from '../../shared/exportFormat';
 
 const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -18,7 +18,7 @@ on('GET', '/export', async (c) => {
   const ws = c.ws;
   const withPrivate = c.url.searchParams.get('privateLinks') === '1';
   const live = (alias: string) => `${alias}.workspace_id = ? AND ${alias}.deleted_at IS NULL`;
-  const [wsRow, projects, items, pins, tasks, occ, events, journal, assets] = await db.batch([
+  const [wsRow, projects, items, pins, tasks, occ, events, journal, questions, assets] = await db.batch([
     db.prepare('SELECT id, name FROM workspaces WHERE id = ?').bind(ws),
     db.prepare(`SELECT * FROM projects p WHERE ${live('p')} ORDER BY p.created_at`).bind(ws),
     db.prepare(`SELECT i.*, l.url AS link_url, l.private AS link_private,
@@ -33,6 +33,7 @@ on('GET', '/export', async (c) => {
     db.prepare(`SELECT * FROM events e WHERE ${live('e')} ORDER BY e.series_id IS NOT NULL, e.created_at`).bind(ws),
     db.prepare(`SELECT j.*, u.display_name AS author_name FROM journal_entries j JOIN users u ON u.id = j.author_id
       WHERE ${live('j')} ORDER BY j.created_at`).bind(ws),
+    db.prepare(`SELECT * FROM questions q WHERE ${live('q')} ORDER BY q.created_at`).bind(ws),
     db.prepare(`SELECT * FROM assets a WHERE ${live('a')} AND a.status = 'ready' ORDER BY a.item_id, a.version`).bind(ws),
   ]);
   const rows = (r: D1Result | undefined) => (r?.results ?? []) as Row[];
@@ -46,7 +47,7 @@ on('GET', '/export', async (c) => {
     if (r.kind === 'link' && r.link_private === 1 && !withPrivate) { privateLinksOmitted++; continue; }
     itemList.push({
       id: String(r.id), projectId: s(r.project_id), kind: String(r.kind), title: String(r.title), body: String(r.body ?? ''),
-      approval: s(r.approval_state), sourceItemId: s(r.source_item_id), assetId: s(r.asset_id),
+      approval: s(r.approval_state), decidedBy: s(r.decided_by), sourceItemId: s(r.source_item_id), assetId: s(r.asset_id),
       tags: (list(r.tags_json) as string[]).sort((a, b) => a.localeCompare(b)),
       link: r.link_url ? { url: String(r.link_url), private: r.link_private === 1 } : null,
       createdAt: String(r.created_at), updatedAt: String(r.updated_at),
@@ -62,6 +63,7 @@ on('GET', '/export', async (c) => {
     projects: rows(projects).map((r): ExportProject => ({
       id: String(r.id), name: String(r.name), type: String(r.type), color: typeColor(String(r.type)), state: String(r.state),
       favorite: r.favorite === 1, lastAction: s(r.last_action), nextAction: s(r.next_action),
+      nextSteps: s(r.next_steps), standing: toStanding(r),
       coverItemId: r.cover_item_id && itemIds.has(String(r.cover_item_id)) ? String(r.cover_item_id) : null,
       logoItemId: r.logo_item_id && itemIds.has(String(r.logo_item_id)) ? String(r.logo_item_id) : null,
       description: s(r.description), githubUrl: s(r.github_url), websiteUrl: s(r.website_url),
@@ -72,7 +74,7 @@ on('GET', '/export', async (c) => {
     pins: rows(pins).filter((r) => itemIds.has(String(r.item_id)) && projectIds.has(String(r.project_id)))
       .map((r) => ({ id: String(r.id), projectId: String(r.project_id), itemId: String(r.item_id), position: Number(r.position) })),
     tasks: rows(tasks).filter((r) => taskIds.has(String(r.item_id))).map((r) => ({
-      itemId: String(r.item_id), dueDate: s(r.due_date), priority: String(r.priority), completedAt: s(r.completed_at),
+      itemId: String(r.item_id), dueDate: s(r.due_date), priority: String(r.priority), type: r.task_type === 'test' ? 'test' : 'todo', completedAt: s(r.completed_at),
       recurrence: s(r.recurrence), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
     })),
     taskOccurrences: rows(occ).filter((r) => taskIds.has(String(r.task_id)))
@@ -88,8 +90,13 @@ on('GET', '/export', async (c) => {
       })),
     journal: rows(journal).filter((r) => projectIds.has(String(r.project_id))).map((r): ExportJournal => ({
       id: String(r.id), projectId: String(r.project_id), kind: String(r.kind), body: String(r.body ?? ''), nextAction: s(r.next_action),
-      blockers: s(r.blockers), refs: s(r.refs), durationMin: n(r.duration_min), authorName: String(r.author_name ?? ''),
+      blockers: s(r.blockers), refs: s(r.refs), durationMin: n(r.duration_min), workDate: s(r.work_date),
+      aiName: s(r.ai_name), commit: s(r.commit_ref), fullNote: s(r.full_note), authorName: String(r.author_name ?? ''),
       createdAt: String(r.created_at), updatedAt: String(r.updated_at),
+    })),
+    questions: rows(questions).filter((r) => projectIds.has(String(r.project_id))).map((r): ExportQuestion => ({
+      id: String(r.id), projectId: String(r.project_id), question: String(r.question), status: String(r.status), answer: s(r.answer),
+      askedBy: s(r.asked_by), answeredAt: s(r.answered_at), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
     })),
     assets: rows(assets).filter((r) => itemIds.has(String(r.item_id))).map((r): ExportAsset => ({
       id: String(r.id), itemId: String(r.item_id), version: Number(r.version), contentType: String(r.content_type),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useStudio, useWrite } from './data';
-import { api } from './api';
+import { api, deviceZone } from './api';
 import { newId } from '../../shared/ids';
 import { addDays, addMonths, isValidLocalDate, weekdayMondayFirst } from '../../shared/dates';
 import { DAY_CODES, DAY_NAMES, FREQUENCIES, describeRule, formatRule, parseRule, type Frequency } from '../../shared/recurrence';
@@ -11,7 +11,7 @@ import {
 } from '../../shared/types';
 import { Loading, SaveError, formatDate } from './ui';
 
-export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export { deviceZone };
 
 const FREQ_LABELS: Record<Frequency, string> = { DAILY: 'Daily', WEEKLY: 'Weekly', MONTHLY: 'Monthly', YEARLY: 'Yearly' };
 const UNIT: Record<Frequency, string> = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' };

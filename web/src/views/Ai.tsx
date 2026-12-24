@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useResource, useStudio } from '../data';
+import { latestSession } from '../../../shared/journal';
 import { Link, useRoute } from '../router';
 import { Empty, ErrorRetry, Icon, Loading } from '../ui';
 import { HANDOFF_FORMATS, HANDOFF_FORMAT_LABELS, buildHandoff, handoffLinks, type HandoffFormat } from '../../../shared/handoff';
@@ -46,7 +47,7 @@ export function AiView() {
   return (
     <div className="page">
       <h1>AI Workspace</h1>
-      <p className="muted">Build a handoff for Claude, ChatGPT or a coding agent from what you already saved: the current focus, open tasks, approved decisions, notes you choose and saved conversation links. Nothing is sent anywhere; you review and copy it yourself.</p>
+      <p className="muted">Build a handoff for Claude, ChatGPT or a coding agent from what you already saved: the next action, where things stand, open tasks and questions, approved decisions, notes you choose and saved conversation links. Nothing is sent anywhere; you review and copy it yourself.</p>
       {projects.error ? <ErrorRetry error={projects.error} onRetry={projects.reload} what="projects" /> : !projects.data ? <Loading /> :
         list.length === 0 ? <Empty><p>Create a project first.</p><Link to="/projects?new=1" className="btn primary">New project</Link></Empty> : (
           <>
@@ -76,8 +77,8 @@ function Handoff({ projectId }: { projectId: string }) {
     if (!detail.data) return '';
     const d = detail.data;
     return buildHandoff({
-      project: d.project, latestSession: d.journal.find((j) => j.kind === 'session') ?? null,
-      openTasks: d.tasks.filter((t) => !t.completedAt), items: d.items, selectedNoteIds: notes,
+      project: d.project, latestSession: d.lastSession ?? latestSession(d.journal),
+      openTasks: d.tasks.filter((t) => !t.completedAt), items: d.items, questions: d.questions ?? [], selectedNoteIds: notes,
       includePrivateLinks, includeOtherLinks,
     }, format);
   }, [detail.data, format, notes, includePrivateLinks, includeOtherLinks]);
@@ -119,7 +120,7 @@ function Handoff({ projectId }: { projectId: string }) {
         <div className="segmented wrap" role="group" aria-label="Format">
           {HANDOFF_FORMATS.map((f) => <button key={f} type="button" aria-pressed={format === f} onClick={() => setFormat(f)}>{HANDOFF_FORMAT_LABELS[f]}</button>)}
         </div>
-        <p className="small muted">Always included: current focus, last session, open tasks and approved decisions.</p>
+        <p className="small muted">Always included: the next action, last session, where things stand, open tasks with their details, open questions and approved decisions.</p>
         <fieldset className="field">
           <legend>Notes</legend>
           {noteItems.length === 0 ? <p className="muted small">No notes in this project.</p> : noteItems.map((n) => (

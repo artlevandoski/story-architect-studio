@@ -107,12 +107,32 @@ export interface SyncPage {
 /** Last action holds a whole session summary; next action has room for a few paragraphs. */
 export const MAX_LAST_ACTION_LENGTH = 10_000;
 export const MAX_NEXT_ACTION_LENGTH = 5000;
+/** Each of Works, Half done and Broken. */
+export const MAX_STANDING_LENGTH = 5000;
+export const MAX_DETAILS_LENGTH = 5000;
+/** An AI's whole note. Longer ones are refused, never cut. */
+export const MAX_FULL_NOTE_LENGTH = 200_000;
+export const MAX_NAME_LENGTH = 80;
+export const MAX_COMMIT_LENGTH = 200;
+
+/** Where a project stands, as last reported. The three texts are always replaced together. */
+export interface Standing {
+  works: string | null; halfDone: string | null; broken: string | null;
+  /** The local day of the report, and the person or AI who made it. */
+  date: string; by: string | null;
+}
 
 export interface Project {
   id: string; name: string; type: string; color: string; state: ProjectState;
   favorite: boolean;
   /** What was done last (the banner's "Where you left off") and what comes next. */
-  lastAction: string | null; nextAction: string | null; createdAt: string; updatedAt: string; revision: number;
+  lastAction: string | null; nextAction: string | null;
+  /** One step per line. Null when there are none, or when nextAction is older text that holds them (see nextAction.ts). */
+  nextSteps: string | null;
+  standing: Standing | null;
+  /** How many questions wait for an answer. Read only. */
+  openQuestions?: number;
+  createdAt: string; updatedAt: string; revision: number;
   /** Artwork item used as the cover, and the asset version it currently shows. */
   coverItemId: string | null; coverAssetId: string | null;
   /** Artwork item shown as the logo beside the name on the project page, and its current version. */
@@ -156,6 +176,8 @@ export interface Item {
   id: string; projectId: string | null; kind: ItemKind; title: string; body: string;
   /** concept/approved for artwork; proposed/approved/superseded for decisions. */
   approval: string | null;
+  /** Decisions: the person or AI who made it; null when not recorded. */
+  decidedBy: string | null;
   tags: string[];
   link: LinkInfo | null;
   /** Artwork: the version currently shown. */
@@ -168,25 +190,64 @@ export interface JournalEntry {
   body: string; nextAction: string | null; blockers: string | null; refs: string | null;
   /** Session length in minutes, when the session was timed. */
   durationMin: number | null;
+  /** The local day the work was done. Null for entries that count as the day they were saved. */
+  workDate: string | null;
+  /** The AI that did the session, shown instead of the author, and its commit. */
+  aiName: string | null; commit: string | null;
+  /** The AI's note is kept word for word; GET /journal/:id/note reads it. */
+  hasFullNote: boolean;
   createdAt: string; revision: number;
 }
 
 export interface RevisionEntry {
   id: string; entityRevision: number; authorName: string; createdAt: string;
-  snapshot: { title: string; body: string; tags: string[]; approval: string | null };
+  snapshot: { title: string; body: string; tags: string[]; approval: string | null; decidedBy?: string | null };
 }
 
 export interface SearchResult {
-  type: 'project' | 'journal' | ItemKind; id: string; projectId: string | null; title: string; snippet: string;
+  type: 'project' | 'journal' | 'question' | ItemKind; id: string; projectId: string | null; title: string; snippet: string;
 }
 
 export interface Pin { id: string; projectId: string; itemId: string; position: number; item: Item }
+
+export const TASK_TYPES = ['todo', 'test'] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+export const TASK_TYPE_LABELS: Record<TaskType, string> = { todo: 'To do', test: 'Test' };
+
+export const QUESTION_STATES = ['open', 'answered', 'dismissed'] as const;
+export type QuestionState = (typeof QUESTION_STATES)[number];
+export const QUESTION_STATE_LABELS: Record<QuestionState, string> = { open: 'Open', answered: 'Answered', dismissed: 'Dismissed' };
+export const MAX_QUESTION_LENGTH = 2000;
+export const MAX_ANSWER_LENGTH = 5000;
+/** Something only the owner can settle, asked by an AI or by themselves. */
+export interface Question {
+  id: string; projectId: string; question: string; status: QuestionState; answer: string | null;
+  askedBy: string | null; answeredAt: string | null; createdAt: string; updatedAt: string; revision: number;
+}
+
+/** Answer to "what would this note meet?", read before a review is shown. */
+export interface NoteCheck {
+  /** Changes whenever anything in the project does. Sent back when saving. */
+  version: string;
+  /** The entry this note was already added as, if any. */
+  duplicate: NoteDuplicate | null;
+}
+export interface NoteDuplicate { entryId: string; projectId: string; projectName: string; workDate: string | null; createdAt: string }
+/** What saving a note made, and all that Undo needs. */
+export interface NoteSaved {
+  entryId: string;
+  /** The project's revision after its next action, standing or last action changed; null when it was left alone. */
+  projectRevision: number | null;
+  tasks: string[]; questions: string[]; items: string[]; finished: { id: string; revision: number }[];
+}
 
 export interface Task {
   id: string; projectId: string | null; title: string; dueDate: string | null; priority: Priority;
   completedAt: string | null; createdAt: string; updatedAt: string; revision: number;
   /** The idea this task was converted from, if any (a backlink, never a copy). */
   sourceItemId: string | null;
+  type: TaskType;
+  details: string;
   /** RRULE text when the task repeats; `dueDate` is then the first occurrence. */
   recurrence: string | null;
   /** The next occurrence still to do (repeating tasks), otherwise the due date. */
@@ -231,7 +292,12 @@ export interface DueReminder {
 
 export interface ProjectDetail {
   project: Project; items: Item[]; pins: Pin[]; tasks: Task[];
+  /** The newest entries, by work day. */
   journal: JournalEntry[];
+  /** The latest session by work day, however many entries came after it. */
+  lastSession: JournalEntry | null;
+  /** Open ones first, then the newest. */
+  questions: Question[];
 }
 export interface CalendarRange { from: string; to: string; tasks: Task[]; events: CalendarOccurrence[] }
 
@@ -240,7 +306,7 @@ export interface ApiError { error: { code: string; message: string; current?: un
 /** Something in the trash. It and what belonged to it come back together on restore. */
 export interface TrashEntry {
   id: string;
-  entity: 'project' | 'item' | 'event' | 'journal';
+  entity: 'project' | 'item' | 'event' | 'journal' | 'question';
   entityId: string;
   /** Project type, item kind or event kind. */
   kind: string;

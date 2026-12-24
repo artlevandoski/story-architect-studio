@@ -1,10 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useResource, useStudio, useWrite } from '../data';
-import { Dialog, Empty, ErrorRetry, Icon, Loading, SaveError } from '../ui';
+import { Dialog, Empty, ErrorRetry, Icon, Loading, SaveError, journalWhen } from '../ui';
 import { ArtworkForm, EntryForm, JournalEditForm, LinkForm, SessionForm } from '../forms';
 import { useMoveToTrash } from '../trash';
 import { DownloadImage, EditButtons, ItemCard, Tags, Approval, useItemDialogs } from '../items';
 import { Markdown } from '../markdown';
+import { SessionReader, sessionMeta } from './Overview';
 import { ArtworkUpload, AssetImage, checkImageFile, prepareImage, uploadErrorText } from '../media';
 import { newId } from '../../../shared/ids';
 import { APPROVAL_LABELS, type AssetInfo, type Item, type JournalEntry, type Pin, type Project, type ProjectDetail } from '../../../shared/types';
@@ -238,7 +239,7 @@ export function DecisionsTab({ project, items }: { project: Project; items: Item
   return (
     <>
       <div className="row"><h2>Decisions</h2><button type="button" className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" /> Decision</button></div>
-      {decisions.length === 0 ? <Empty>Record decisions so you and your AI handoffs do not reopen them. Approved decisions appear on Resume and in the AI Workspace.</Empty> :
+      {decisions.length === 0 ? <Empty>Record decisions so you and your AI handoffs do not reopen them. Approved decisions go into AI handoffs.</Empty> :
         groups.map(({ s, list }) => list.length > 0 && (
           <section key={s} aria-labelledby={'dec-' + s}>
             <h3 id={'dec-' + s} className="group">{APPROVAL_LABELS[s]} <span className="muted small">{list.length}</span></h3>
@@ -262,16 +263,19 @@ export function DecisionsTab({ project, items }: { project: Project; items: Item
 /** Edit and Delete for one journal entry. Delete moves it to the trash, with Undo. */
 export function JournalEntryActions({ entry, label }: { entry: JournalEntry; label: string }) {
   const [editing, setEditing] = useState(false);
+  const [reading, setReading] = useState(false);
   const trash = useMoveToTrash();
   const name = entry.kind === 'session' ? 'session summary' : 'journal entry';
   return (
     <div className="row tight journal-actions">
+      {entry.hasFullNote && <button type="button" className="btn small" onClick={() => setReading(true)} aria-label={`Open the full note of ${label}`}><Icon name="note" size={16} /> Open full note</button>}
       <button type="button" className="btn small" onClick={() => setEditing(true)} aria-label={`Edit ${label}`}><Icon name="edit" size={16} /> Edit</button>
       <button type="button" className="btn small danger" disabled={trash.pending} aria-label={`Delete ${label}`}
         onClick={() => void trash.move('journal', entry.id, entry.kind === 'session' ? 'Session summary' : 'Journal entry')}>
         <Icon name="trash" size={16} /> Delete
       </button>
       {trash.error && <p className="save-error" role="alert">{trash.error.message}</p>}
+      <Dialog open={reading} title="Session" onClose={() => setReading(false)}><SessionReader entry={entry} /></Dialog>
       <Dialog open={editing} title={`Edit ${name}`} onClose={() => setEditing(false)}>
         <JournalEditForm entry={entry} onDone={() => setEditing(false)} />
       </Dialog>
@@ -279,9 +283,9 @@ export function JournalEntryActions({ entry, label }: { entry: JournalEntry; lab
   );
 }
 
-const journalWhen = (j: JournalEntry) => new Date(j.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
-export function JournalTab({ project, journal }: { project: Project; journal: ProjectDetail['journal'] }) {
+export function JournalTab({ project, journal, lastSession, onAddNote }: {
+  project: Project; journal: ProjectDetail['journal']; lastSession: ProjectDetail['lastSession']; onAddNote: () => void;
+}) {
   const [ending, setEnding] = useState(false);
   const w = useWrite();
   const [text, setText] = useState('');
@@ -294,20 +298,24 @@ export function JournalTab({ project, journal }: { project: Project; journal: Pr
   };
   return (
     <>
-      <div className="row"><h2>Journal</h2><button type="button" className="btn primary" onClick={() => setEnding(true)}><Icon name="journal" /> End session</button></div>
+      <div className="row"><h2>Journal</h2>
+        <div className="row tight wrap">
+          <button type="button" className="btn" onClick={onAddNote}><Icon name="note" /> Add AI note</button>
+          <button type="button" className="btn primary" onClick={() => setEnding(true)}><Icon name="journal" /> End session</button>
+        </div>
+      </div>
       <form className="inline-add" onSubmit={add}>
         <label className="sr-only" htmlFor="journal-entry">New journal entry</label>
         <input id="journal-entry" value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a journal entry" maxLength={10000} />
         <button className="btn" disabled={w.pending || !text.trim()}>{w.pending ? 'Saving…' : 'Add entry'}</button>
       </form>
       <SaveError error={w.error} onRetry={add} />
-      {journal.length === 0 ? <Empty>No entries yet. End a session to record what you did and what comes next.</Empty> : (
+      {journal.length === 0 ? <Empty>No entries yet. End a session to record what you did and what comes next, or add a note an AI wrote.</Empty> : (
         <ol className="timeline">
           {journal.map((j) => (
             <li key={j.id} className="card">
               <p className="muted small">
-                <time dateTime={j.createdAt}>{new Date(j.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time> · {j.authorName}
-                {j.kind === 'session' && <> · <strong>Session summary</strong>{j.durationMin !== null && ` · ${j.durationMin < 60 ? j.durationMin + ' min' : Math.floor(j.durationMin / 60) + ' h ' + (j.durationMin % 60) + ' min'}`}</>}
+                {j.kind === 'session' && <><strong>Session summary</strong> · </>}{sessionMeta(j)}
               </p>
               {j.body && <p className="pre">{j.body}</p>}
               {j.nextAction && <p className="pre"><strong>Next:</strong> {j.nextAction}</p>}
@@ -319,7 +327,7 @@ export function JournalTab({ project, journal }: { project: Project; journal: Pr
         </ol>
       )}
       <Dialog open={ending} title="End session" onClose={() => setEnding(false)}>
-        <SessionForm project={project} onDone={() => setEnding(false)} />
+        <SessionForm project={project} lastSession={lastSession} onDone={() => setEnding(false)} />
       </Dialog>
     </>
   );

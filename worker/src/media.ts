@@ -72,7 +72,7 @@ on('POST', '/artwork', (c) => write(c, 'artwork.create', async () => {
   if ((pinId || cover || logo) && !projectId) throw badRequest('Choose a project to pin artwork or use it as a cover or logo.');
   const t = now();
   const item: Item = {
-    id: itemId, projectId, kind: 'artwork', title, body: caption, approval: label, tags, link: null, asset: null,
+    id: itemId, projectId, kind: 'artwork', title, body: caption, approval: label, decidedBy: null, tags, link: null, asset: null,
     createdAt: t, updatedAt: t, revision: 1,
   };
   const asset: AssetInfo = {

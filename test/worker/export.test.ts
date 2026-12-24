@@ -58,6 +58,16 @@ async function stock(a: C) {
     startAt: '2027-04-30T09:00:00.000Z', endAt: '2027-04-30T11:00:00.000Z' });
   await a.send('POST', '/events', { id: uid(), title: 'Launch day', kind: 'release', zone: 'UTC', allDay: true, startDate: '2027-06-01', endDate: '2027-06-02' });
   await a.send('POST', `/projects/${p.id}/journal`, { id: uid(), kind: 'session', body: 'Finished chapter 3', nextAction: 'Chapter 4', blockers: 'None' });
+  // The Phase 2 fields.
+  const standing = { works: 'Saving\nLoading', halfDone: null, broken: 'Printing', date: '2026-12-20', by: 'Claude Code' };
+  const at = (await a.get(`/projects/${p.id}`)).body.project;
+  expect((await a.send('PATCH', `/projects/${p.id}`, { nextAction: 'Chapter 4', nextSteps: 'Outline\nDraft', standing, revision: at.revision })).status).toBe(200);
+  await a.send('POST', '/tasks', { id: uid(), title: 'Print on paper', type: 'test', details: 'Use A4.\nBoth sides.', projectId: p.id });
+  await a.send('POST', '/items', { id: uid(), kind: 'decision', title: 'Use SQLite', projectId: p.id, decidedBy: 'Claude Code' });
+  await a.send('POST', `/projects/${p.id}/journal`, { id: uid(), kind: 'session', body: 'AI session', workDate: '2026-12-19', aiName: 'Claude Code', commit: 'abc1234', fullNote: '  # Note\n\nAll of it. ' });
+  const q = (await a.send('POST', `/projects/${p.id}/questions`, { id: uid(), question: 'A4 or Letter?', askedBy: 'Claude Code' })).body;
+  await a.send('PATCH', `/questions/${q.id}`, { status: 'answered', answer: 'A4', revision: q.revision });
+  await a.send('POST', `/projects/${p.id}/questions`, { id: uid(), question: 'Which font?' });
   // Trashed things stay out of the export.
   const gone = (await a.send('POST', '/items', { id: uid(), kind: 'idea', title: 'Trashed idea' })).body;
   await a.send('POST', `/items/${gone.id}/trash`, {});
@@ -107,7 +117,7 @@ describe('export and import', () => {
     const a = await client('tester-a');
     const s = await stock(a);
     const d = await exportOf(a);
-    expect(d.version).toBe(1);
+    expect(d.version).toBe(2);
     expect(d.items.some((i) => i.id === s.goneId)).toBe(false);
     expect(d.privateLinksOmitted).toBeGreaterThanOrEqual(1);
     expect(d.items.some((i) => i.title === 'Private draft')).toBe(false);
@@ -136,11 +146,11 @@ describe('export and import', () => {
       return ids.has((r.id ?? r.itemId ?? r.taskId)!);
     });
     const ids = new Set([...d.projects.map((x) => x.id), ...d.items.map((x) => x.id), ...d.events.map((x) => x.id),
-      ...d.pins.map((x) => x.id), ...d.journal.map((x) => x.id), ...d.assets.map((x) => x.id)]);
+      ...d.pins.map((x) => x.id), ...d.journal.map((x) => x.id), ...d.questions.map((x) => x.id), ...d.assets.map((x) => x.id)]);
     const subset: ExportData = {
       ...back,
       projects: pick(back.projects, ids), items: pick(back.items, ids), pins: pick(back.pins, ids), tasks: pick(back.tasks, ids),
-      taskOccurrences: pick(back.taskOccurrences, ids), events: pick(back.events, ids), journal: pick(back.journal, ids),
+      taskOccurrences: pick(back.taskOccurrences, ids), events: pick(back.events, ids), journal: pick(back.journal, ids), questions: pick(back.questions, ids),
       assets: pick(back.assets, ids), privateLinksOmitted: d.privateLinksOmitted,
     };
     const strip = (x: ExportData) => {

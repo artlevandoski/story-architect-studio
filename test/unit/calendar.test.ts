@@ -129,7 +129,7 @@ describe('weekly 7 PM New York session across daylight saving (release test 2)',
     });
     const task: Task = {
       id: '55555555-5555-4555-8555-555555555555', projectId: null, title: 'Back up files', dueDate: '2026-02-28', priority: 'high',
-      completedAt: null, createdAt: '', updatedAt: '', revision: 1, sourceItemId: null, recurrence: 'FREQ=MONTHLY', nextDue: '2026-02-28',
+      completedAt: null, createdAt: '', updatedAt: '', revision: 1, sourceItemId: null, recurrence: 'FREQ=MONTHLY', nextDue: '2026-02-28', type: 'todo', details: '',
     };
     const stamp = new Date('2026-12-15T12:00:00Z');
     const first = buildIcs({ events: [cancelled, edited, visit], tasks: [task] }, stamp);

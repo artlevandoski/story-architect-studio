@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildZip, crc32, readZip, ZipError } from '../../shared/zip';
-import { markdownFiles, parseExport, plannedPaths, EXPORT_FORMAT, type ExportData } from '../../shared/exportFormat';
+import { markdownFiles, parseExport, restoreSteps, plannedPaths, EXPORT_FORMAT, type ExportData } from '../../shared/exportFormat';
 
 const enc = new TextEncoder();
 
@@ -70,7 +70,7 @@ const sample = (): ExportData => ({
     { id: 'i2', projectId: null, kind: 'idea', title: 'Loose', body: 'Body', approval: null, sourceItemId: null, assetId: null, tags: ['x'], link: null, createdAt: 'x', updatedAt: 'x' },
     { id: 'i3', projectId: 'p1', kind: 'task', title: 'Draft', body: '', approval: null, sourceItemId: null, assetId: null, tags: [], link: null, createdAt: 'x', updatedAt: 'x' },
   ],
-  pins: [], taskOccurrences: [], events: [], journal: [],
+  pins: [], taskOccurrences: [], events: [], journal: [], questions: [],
   tasks: [{ itemId: 'i3', dueDate: '2027-02-01', priority: 'normal', completedAt: null, recurrence: null, createdAt: 'x', updatedAt: 'x' }],
   assets: [{ id: 'a1', itemId: 'i1', version: 1, contentType: 'image/png', bytes: 1, digest: 'd', width: 1, height: 1, createdAt: 'x' }],
 });
@@ -89,6 +89,23 @@ describe('export format', () => {
     expect(night.text).toContain('- [ ] Draft (due 2027-02-01)');
     expect(night.text).toContain('![Cover / final v1](artwork/cover-final-v1.png)');
     expect(files.find((f) => f.path === 'inbox/inbox.md')!.text).toContain('Tags: x');
+  });
+
+  it('reads an export from before questions existed, and requires them from version 2', () => {
+    const { questions: _, ...old } = sample();
+    expect(parseExport(JSON.parse(JSON.stringify(old))).questions).toEqual([]);
+    expect(() => parseExport({ ...old, version: 2 })).toThrow(/missing questions/);
+  });
+
+  it('splits an import so full notes never pass the request limit', () => {
+    const d = sample();
+    d.journal = Array.from({ length: 30 }, (_, n) => ({
+      id: `j${n}`, projectId: 'p1', kind: 'session', body: 'x', nextAction: null, blockers: null, refs: null, durationMin: null,
+      createdAt: 'x', updatedAt: 'x', fullNote: 'é'.repeat(200_000),
+    }) as unknown as ExportData['journal'][number]);
+    const steps = restoreSteps(d).filter((s) => s.kind === 'journal');
+    expect(steps.flatMap((s) => s.records).length).toBe(30);
+    for (const s of steps) expect(new TextEncoder().encode(JSON.stringify({ kind: s.kind, records: s.records })).length).toBeLessThan(2_000_000);
   });
 
   it('refuses other files and newer format versions', () => {

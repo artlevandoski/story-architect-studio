@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useResource } from '../data';
 import { Link, useRoute } from '../router';
+import { splitNextAction } from '../../../shared/nextAction';
 import { Dialog, Empty, ErrorRetry, Icon, Loading, ProjectArt } from '../ui';
 import { ProjectForm } from '../forms';
 import { PROJECT_STATES, PROJECT_STATE_LABELS, type Project } from '../../../shared/types';
@@ -47,7 +48,7 @@ function ProjectTable({ list }: { list: Project[] }) {
               <Link to={`/projects/${p.id}`}><span className="swatch" style={{ background: p.color }} aria-hidden="true" /> {p.name}</Link>
               {p.favorite && <> <FavoriteMark /></>}
             </td>
-            <td>{p.type}</td><td>{PROJECT_STATE_LABELS[p.state]}</td><td><span className="clamp">{p.nextAction ?? '—'}</span></td>
+            <td>{p.type}</td><td>{PROJECT_STATE_LABELS[p.state]}</td><td><span className="clamp">{splitNextAction(p)?.action ?? '—'}</span></td>
           </tr>
         ))}
       </tbody>
@@ -143,7 +144,7 @@ export function ProjectsView() {
               <Link to={`/projects/${hero.id}`} className="hero" style={{ ['--pc' as string]: hero.color }}>
                 <span className="hero-body">
                   <span className="hero-name">{hero.name}{hero.favorite && <> <FavoriteMark /></>}</span>
-                  <span className="hero-next clamp">{hero.nextAction || `${hero.type} · ${PROJECT_STATE_LABELS[hero.state]}`}</span>
+                  <span className="hero-next clamp">{splitNextAction(hero)?.action || `${hero.type} · ${PROJECT_STATE_LABELS[hero.state]}`}</span>
                   <span className="btn primary"><Icon name="play" /> Resume</span>
                 </span>
                 {hero.logoAssetId && <AssetImage assetId={hero.logoAssetId} alt="" className="hero-logo" />}

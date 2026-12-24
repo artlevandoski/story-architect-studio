@@ -4,14 +4,16 @@ import { profilePicture } from './avatar';
 import { requireMembership, resolveIdentity, type Env } from './identity';
 import { idempotencyKey, runIdempotent, type WriteContext, type WritePlan } from './mutations';
 import { ID_RE, newId } from '../../shared/ids';
-import { isValidLocalDate } from '../../shared/dates';
+import { addDays, isValidLocalDate } from '../../shared/dates';
+import { joinNextAction } from '../../shared/nextAction';
+import { byWorkDay, latestSession } from '../../shared/journal';
 import { nextOccurrenceAfter, parseRule } from '../../shared/recurrence';
 import { checkLink, checkProjectLink, MAX_DESCRIPTION_LENGTH, type ProjectLinkKind } from '../../shared/links';
 import { TEMPLATE_VERSION, templateByKey } from '../../shared/templates';
 import { cleanType, MAX_TYPE_LENGTH, typeColor } from '../../shared/projectTypes';
 import {
-  DECISION_STATES, MAX_LAST_ACTION_LENGTH, MAX_NEXT_ACTION_LENGTH, PRIORITIES, PROJECT_STATES,
-  type AssetInfo, type Item, type JournalEntry, type Pin, type Project, type SessionInfo, type StudioEnvironment, type Task,
+  DECISION_STATES, MAX_DETAILS_LENGTH, MAX_LAST_ACTION_LENGTH, MAX_NAME_LENGTH, MAX_NEXT_ACTION_LENGTH, MAX_STANDING_LENGTH, PRIORITIES, PROJECT_STATES, TASK_TYPES,
+  type AssetInfo, type Item, type JournalEntry, type Pin, type Project, type Question, type SessionInfo, type Standing, type StudioEnvironment, type Task,
 } from '../../shared/types';
 
 // ---------- row mapping ----------
@@ -22,16 +24,24 @@ export const s = (v: unknown) => (v === null || v === undefined ? null : String(
 export const PROJECT_SELECT = `SELECT p.*, ci.asset_id AS cover_asset, li.asset_id AS logo_asset,
   MAX(p.updated_at, COALESCE(p.session_started_at, ''),
     COALESCE((SELECT MAX(x.updated_at) FROM items x WHERE x.workspace_id = p.workspace_id AND x.project_id = p.id AND x.deleted_at IS NULL), ''),
-    COALESCE((SELECT MAX(j.created_at) FROM journal_entries j WHERE j.workspace_id = p.workspace_id AND j.project_id = p.id AND j.deleted_at IS NULL), '')
-  ) AS last_used_at
+    COALESCE((SELECT MAX(j.created_at) FROM journal_entries j WHERE j.workspace_id = p.workspace_id AND j.project_id = p.id AND j.deleted_at IS NULL), ''),
+    COALESCE((SELECT MAX(q.updated_at) FROM questions q WHERE q.workspace_id = p.workspace_id AND q.project_id = p.id AND q.deleted_at IS NULL), '')
+  ) AS last_used_at,
+  (SELECT COUNT(*) FROM questions q WHERE q.workspace_id = p.workspace_id AND q.project_id = p.id AND q.status = 'open' AND q.deleted_at IS NULL) AS open_questions
   FROM projects p
   LEFT JOIN items ci ON ci.workspace_id = p.workspace_id AND ci.id = p.cover_item_id AND ci.deleted_at IS NULL
   LEFT JOIN items li ON li.workspace_id = p.workspace_id AND li.id = p.logo_item_id AND li.deleted_at IS NULL
   WHERE p.workspace_id = ? AND p.deleted_at IS NULL`;
 
+/** Null when nothing works, is half done or is broken: a report needs one of them. */
+export const toStanding = (r: Row): Standing | null => (r.standing_works || r.standing_half_done || r.standing_broken
+  ? { works: s(r.standing_works), halfDone: s(r.standing_half_done), broken: s(r.standing_broken), date: String(r.standing_date ?? ''), by: s(r.standing_by) }
+  : null);
+
 export const toProject = (r: Row): Project => ({
   id: String(r.id), name: String(r.name), type: String(r.type), color: typeColor(String(r.type)),
   state: r.state as Project['state'], favorite: r.favorite === 1, lastAction: s(r.last_action), nextAction: s(r.next_action),
+  nextSteps: s(r.next_steps), standing: toStanding(r), openQuestions: Number(r.open_questions ?? 0),
   createdAt: String(r.created_at), updatedAt: String(r.updated_at), revision: Number(r.revision),
   coverItemId: s(r.cover_item_id), coverAssetId: r.cover_item_id ? s(r.cover_asset) : null,
   logoItemId: s(r.logo_item_id), logoAssetId: r.logo_item_id ? s(r.logo_asset) : null,
@@ -62,7 +72,7 @@ export const toAsset = (r: Row, p = ''): AssetInfo => ({
 
 export const toItem = (r: Row): Item => ({
   id: String(r.id), projectId: s(r.project_id), kind: r.kind as Item['kind'], title: String(r.title),
-  body: String(r.body ?? ''), approval: s(r.approval_state),
+  body: String(r.body ?? ''), approval: s(r.approval_state), decidedBy: s(r.decided_by),
   tags: r.tags_json ? (JSON.parse(String(r.tags_json)) as string[]).sort((a, b) => a.localeCompare(b)) : [],
   link: r.link_url ? { url: String(r.link_url), host: String(r.link_host), provider: String(r.link_provider), private: r.link_private === 1 } : null,
   asset: r.a_id ? toAsset(r, 'a_') : null,
@@ -82,24 +92,36 @@ export const toTask = (r: Row): Task => {
     id: String(r.item_id), projectId: s(r.project_id), title: String(r.title), dueDate,
     priority: r.priority as Task['priority'], completedAt: s(r.completed_at),
     createdAt: String(r.created_at), updatedAt: String(r.updated_at), revision: Number(r.revision),
-    sourceItemId: s(r.source_item_id), recurrence, nextDue,
+    sourceItemId: s(r.source_item_id), type: r.task_type === 'test' ? 'test' : 'todo', details: String(r.details ?? ''), recurrence, nextDue,
   };
 };
+export const toQuestion = (r: Row): Question => ({
+  id: String(r.id), projectId: String(r.project_id), question: String(r.question), status: r.status as Question['status'],
+  answer: s(r.answer), askedBy: s(r.asked_by), answeredAt: s(r.answered_at),
+  createdAt: String(r.created_at), updatedAt: String(r.updated_at), revision: Number(r.revision),
+});
 export const toJournal = (r: Row): JournalEntry => ({
   id: String(r.id), projectId: String(r.project_id), authorId: String(r.author_id), authorName: String(r.author_name ?? ''),
   kind: r.kind as JournalEntry['kind'], body: String(r.body ?? ''), nextAction: s(r.next_action), blockers: s(r.blockers),
   refs: s(r.refs), durationMin: r.duration_min === null || r.duration_min === undefined ? null : Number(r.duration_min),
-  createdAt: String(r.created_at), revision: Number(r.revision),
+  workDate: s(r.work_date), aiName: s(r.ai_name), commit: s(r.commit_ref), hasFullNote: r.has_full_note === 1, createdAt: String(r.created_at), revision: Number(r.revision),
 });
 
-export const TASK_SELECT = `SELECT t.item_id, i.project_id, i.title, i.source_item_id, t.due_date, t.priority, t.completed_at,
+export const TASK_SELECT = `SELECT t.item_id, i.project_id, i.title, i.body AS details, i.source_item_id, t.task_type, t.due_date, t.priority, t.completed_at,
   t.created_at, t.updated_at, t.revision, t.recurrence,
   (SELECT MAX(o.occurrence_date) FROM task_occurrences o WHERE o.workspace_id = t.workspace_id AND o.task_id = t.item_id) AS last_done
   FROM tasks t JOIN items i ON i.workspace_id = t.workspace_id AND i.id = t.item_id
   WHERE t.workspace_id = ? AND t.deleted_at IS NULL AND i.deleted_at IS NULL`;
 
-export const JOURNAL_SELECT = `SELECT j.*, u.display_name AS author_name FROM journal_entries j
+/** The day for sorting in SQL. Without a work date it is the UTC day, which can be one off the local day. */
+export const JOURNAL_DAY = 'COALESCE(j.work_date, substr(j.created_at, 1, 10))';
+/** Everything but the full note, which can be long and is read on its own. */
+export const JOURNAL_COLUMNS = `j.id, j.project_id, j.author_id, j.kind, j.body, j.next_action, j.blockers, j.refs, j.duration_min, j.work_date,
+  j.ai_name, j.commit_ref, j.full_note IS NOT NULL AS has_full_note, j.created_at, j.revision, u.display_name AS author_name`;
+export const JOURNAL_FROM = ` FROM journal_entries j
   JOIN users u ON u.id = j.author_id WHERE j.workspace_id = ? AND j.deleted_at IS NULL`;
+export const JOURNAL_SELECT = `SELECT ${JOURNAL_COLUMNS}${JOURNAL_FROM}`;
+export const QUESTION_SELECT = 'SELECT * FROM questions q WHERE q.workspace_id = ? AND q.deleted_at IS NULL';
 
 // ---------- validation ----------
 
@@ -176,6 +198,49 @@ export function zone(body: Row): string {
   }
   return z;
 }
+/** The device's time zone, only used to tell which day a moment falls on. UTC when missing or unknown. */
+export function dayZone(v: unknown): string {
+  try {
+    if (typeof v === 'string' && v) return new Intl.DateTimeFormat('en-US', { timeZone: v }).resolvedOptions().timeZone;
+  } catch { /* unknown zone */ }
+  return 'UTC';
+}
+/** A calendar date for work already done: not in the future (a day of slack for time zones). */
+export function pastDate(body: Row, key: string, name: string): string | null | undefined {
+  const d = dateField(body, key);
+  if (d && d > addDays(new Date().toISOString().slice(0, 10), 1)) throw badRequest(`The ${name} cannot be in the future.`);
+  return d;
+}
+
+/**
+ * The next action from a request; undefined when not sent. With nextSteps the
+ * action is one line. Without it, the text is kept whole, as older versions
+ * send it. Together they fit where a session keeps them as one text.
+ */
+export function nextActionFields(body: Row): { nextAction: string | null; nextSteps: string | null } | undefined {
+  if (body.nextAction === undefined && body.nextSteps === undefined) return undefined;
+  const text = str(body, 'nextAction', { max: MAX_NEXT_ACTION_LENGTH, allowEmpty: true }) || null;
+  const nextSteps = str(body, 'nextSteps', { max: MAX_NEXT_ACTION_LENGTH, allowEmpty: true }) || null;
+  if (nextSteps && !text) throw badRequest('Write the next action above its steps.');
+  const nextAction = text && typeof body.nextSteps === 'string' ? text.replace(/\s*[\r\n]+\s*/g, ' ') : text;
+  if (nextAction && joinNextAction(nextAction, nextSteps).length > MAX_NEXT_ACTION_LENGTH) throw badRequest('The next action and its steps are too long together.');
+  return { nextAction, nextSteps };
+}
+
+/** Where things stand, from a request: undefined when not sent, null to clear it. All three texts are replaced together. */
+export function standingField(body: Row): Standing | null | undefined {
+  if (body.standing === undefined) return undefined;
+  if (body.standing === null) return null;
+  if (typeof body.standing !== 'object' || Array.isArray(body.standing)) throw badRequest('standing is not valid.');
+  const v = body.standing as Row;
+  const part = (key: string) => str(v, key, { max: MAX_STANDING_LENGTH, allowEmpty: true }) || null;
+  const [works, halfDone, broken] = [part('works'), part('halfDone'), part('broken')];
+  if (!works && !halfDone && !broken) return null;
+  const date = pastDate(v, 'date', 'date');
+  if (!date) throw badRequest('Add the date of the report.');
+  return { works, halfDone, broken, date, by: str(v, 'by', { max: MAX_NAME_LENGTH, allowEmpty: true }) || null };
+}
+
 /** Tag names: trimmed, single-spaced, no leading #, at most 20 per item and 40 characters each. */
 export function tagList(body: Row): string[] | undefined {
   const v = body.tags;
@@ -232,15 +297,35 @@ export async function taskOrThrow(db: D1Database, ws: string, taskId: string): P
   return toTask(r);
 }
 
-async function projectDetail(db: D1Database, ws: string, projectId: string) {
+/**
+ * The latest session of a project by work day. SQL narrows it to the last two
+ * days it can fall on; the device's zone then decides which is latest.
+ */
+const LATEST_SESSIONS = ` AND j.kind = 'session' AND ${JOURNAL_DAY} >= date((
+    SELECT MAX(COALESCE(k.work_date, substr(k.created_at, 1, 10))) FROM journal_entries k
+    WHERE k.workspace_id = j.workspace_id AND k.project_id = j.project_id AND k.kind = 'session' AND k.deleted_at IS NULL), '-1 day')`;
+export async function lastSessionOf(db: D1Database, ws: string, projectId: string, zone: string): Promise<JournalEntry | null> {
+  const { results } = await db.prepare(JOURNAL_SELECT + ' AND j.project_id = ?' + LATEST_SESSIONS).bind(ws, projectId).all<Row>();
+  return latestSession(results.map(toJournal), zone);
+}
+/** The latest session of every project. */
+export async function lastSessions(db: D1Database, ws: string, zone: string): Promise<JournalEntry[]> {
+  const { results } = await db.prepare(JOURNAL_SELECT + LATEST_SESSIONS).bind(ws).all<Row>();
+  const seen = new Set<string>();
+  return results.map(toJournal).sort(byWorkDay(zone)).filter((j) => !seen.has(j.projectId) && seen.add(j.projectId));
+}
+
+async function projectDetail(db: D1Database, ws: string, projectId: string, zone: string) {
   const project = await projectOrThrow(db, ws, projectId);
-  const [items, pins, tasks, journal] = await db.batch([
+  const [items, pins, tasks, journal, questions] = await db.batch([
     db.prepare(ITEM_SELECT + ' AND i.project_id = ? ORDER BY i.created_at DESC').bind(ws, projectId),
     db.prepare('SELECT id, item_id, position FROM pins WHERE workspace_id = ? AND project_id = ? AND deleted_at IS NULL ORDER BY position')
       .bind(ws, projectId),
     db.prepare(TASK_SELECT + ' AND i.project_id = ? ORDER BY t.due_date IS NULL, t.due_date, t.created_at').bind(ws, projectId),
-    db.prepare(JOURNAL_SELECT + ' AND j.project_id = ? ORDER BY j.created_at DESC LIMIT 50').bind(ws, projectId),
+    db.prepare(JOURNAL_SELECT + ' AND j.project_id = ? ORDER BY ' + JOURNAL_DAY + ' DESC, j.created_at DESC LIMIT 50').bind(ws, projectId),
+    db.prepare(QUESTION_SELECT + " AND q.project_id = ? ORDER BY q.status <> 'open', q.created_at DESC").bind(ws, projectId),
   ]);
+  const lastSession = await lastSessionOf(db, ws, projectId, zone);
   const itemList = (items!.results as Row[]).map(toItem);
   const byId = new Map(itemList.map((i) => [i.id, i]));
   return {
@@ -251,7 +336,9 @@ async function projectDetail(db: D1Database, ws: string, projectId: string) {
       return item ? [{ id: String(r.id), projectId, itemId: item.id, position: Number(r.position), item }] : [];
     }),
     tasks: (tasks!.results as Row[]).map(toTask),
-    journal: (journal!.results as Row[]).map(toJournal),
+    journal: (journal!.results as Row[]).map(toJournal).sort(byWorkDay(zone)),
+    lastSession,
+    questions: (questions!.results as Row[]).map(toQuestion),
   };
 }
 
@@ -383,7 +470,7 @@ on('POST', '/projects', (c) => write(c, 'project.create', async () => {
   const t = now();
   const db = c.env.DB;
   const project: Project = {
-    id: pid, name, type, color, state, favorite: false, lastAction: null, nextAction, createdAt: t, updatedAt: t, revision: 1,
+    id: pid, name, type, color, state, favorite: false, lastAction: null, nextAction, nextSteps: null, standing: null, createdAt: t, updatedAt: t, revision: 1,
     coverItemId: null, coverAssetId: null, logoItemId: null, logoAssetId: null,
     description: null, githubUrl: null, websiteUrl: null,
     templateKey: template?.key ?? null, sessionStartedAt: null,
@@ -419,7 +506,7 @@ on('POST', '/projects', (c) => write(c, 'project.create', async () => {
   return { statements, status: 201, body: project };
 }));
 
-on('GET', '/projects/:id', async (c) => json(await projectDetail(c.env.DB, c.ws, c.params[0]!)));
+on('GET', '/projects/:id', async (c) => json(await projectDetail(c.env.DB, c.ws, c.params[0]!, dayZone(c.request.headers.get('x-time-zone')))));
 
 on('PATCH', '/projects/:id', (c) => write(c, 'project.update', async () => {
   const pid = c.params[0]!;
@@ -457,6 +544,8 @@ on('PATCH', '/projects/:id', (c) => write(c, 'project.update', async () => {
     if (!check.ok) throw badRequest(check.reason);
     return check.url;
   };
+  const standing = standingField(c.body);
+  const planned = nextActionFields(c.body);
   const next: Project = {
     ...current,
     name: str(c.body, 'name', { max: 120 }) ?? current.name,
@@ -464,7 +553,10 @@ on('PATCH', '/projects/:id', (c) => write(c, 'project.update', async () => {
     state: oneOf(c.body, 'state', PROJECT_STATES) ?? current.state,
     favorite: typeof c.body.favorite === 'boolean' ? c.body.favorite : current.favorite,
     lastAction: c.body.lastAction === undefined ? current.lastAction : (str(c.body, 'lastAction', { max: MAX_LAST_ACTION_LENGTH, allowEmpty: true }) || null),
-    nextAction: c.body.nextAction === undefined ? current.nextAction : (str(c.body, 'nextAction', { max: MAX_NEXT_ACTION_LENGTH, allowEmpty: true }) || null),
+    ...(planned ?? {}),
+    // A device that has not updated yet sends the action without its steps: keep them while the action is the same.
+    ...(planned && c.body.nextSteps === undefined && planned.nextAction === current.nextAction ? { nextSteps: current.nextSteps } : {}),
+    ...(standing === undefined ? {} : { standing }),
     coverItemId, coverAssetId, logoItemId, logoAssetId,
     description: c.body.description === undefined ? current.description
       : (str(c.body, 'description', { max: MAX_DESCRIPTION_LENGTH, allowEmpty: true }) || null),
@@ -476,15 +568,17 @@ on('PATCH', '/projects/:id', (c) => write(c, 'project.update', async () => {
   return {
     statements: [
       db.prepare(
-        `UPDATE projects SET name = ?, type = ?, color = ?, state = ?, favorite = ?, last_action = ?, next_action = ?, cover_item_id = ?,
+        `UPDATE projects SET name = ?, type = ?, color = ?, state = ?, favorite = ?, last_action = ?, next_action = ?, next_steps = ?,
+           standing_works = ?, standing_half_done = ?, standing_broken = ?, standing_date = ?, standing_by = ?, cover_item_id = ?,
            logo_item_id = ?, description = ?, github_url = ?, website_url = ?, updated_at = ?, revision = ?
          WHERE workspace_id = ? AND id = ? AND revision = ?`,
-      ).bind(next.name, next.type, next.color, next.state, next.favorite ? 1 : 0, next.lastAction, next.nextAction, next.coverItemId,
+      ).bind(next.name, next.type, next.color, next.state, next.favorite ? 1 : 0, next.lastAction, next.nextAction, next.nextSteps,
+        next.standing?.works ?? null, next.standing?.halfDone ?? null, next.standing?.broken ?? null, next.standing?.date ?? null, next.standing?.by ?? null, next.coverItemId,
         next.logoItemId, next.description, next.githubUrl, next.websiteUrl, next.updatedAt, next.revision, c.ws, pid, rev),
       db.prepare(
         `INSERT INTO revisions (workspace_id, id, entity_type, entity_id, entity_revision, snapshot, author_id, created_at)
          SELECT ?, ?, 'project', ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM projects WHERE workspace_id = ? AND id = ? AND revision = ? AND updated_at = ?)`,
-      ).bind(c.ws, newId(), pid, current.revision, JSON.stringify({ name: current.name, lastAction: current.lastAction, nextAction: current.nextAction, state: current.state }),
+      ).bind(c.ws, newId(), pid, current.revision, JSON.stringify({ name: current.name, lastAction: current.lastAction, nextAction: current.nextAction, nextSteps: current.nextSteps, standing: current.standing, state: current.state }),
         c.userId, next.updatedAt, c.ws, pid, next.revision, next.updatedAt),
     ],
     status: 200, body: next,
@@ -510,6 +604,7 @@ on('POST', '/items', (c) => write(c, 'item.create', async () => {
   if (projectId) await projectOrThrow(db, c.ws, projectId);
   const tags = tagList(c.body) ?? [];
   const approval = kind === 'decision' ? (oneOf(c.body, 'approval', DECISION_STATES) ?? 'proposed') : null;
+  const decidedBy = kind === 'decision' ? str(c.body, 'decidedBy', { max: MAX_NAME_LENGTH, allowEmpty: true }) || null : null;
   let link: Item['link'] = null;
   if (kind === 'link') {
     const check = checkLink(c.body.url);
@@ -518,10 +613,10 @@ on('POST', '/items', (c) => write(c, 'item.create', async () => {
   }
   const title = str(c.body, 'title', { max: 500, required: kind !== 'link' }) || (link ? `${link.provider} · ${link.host}` : '');
   const t = now();
-  const item: Item = { id: iid, projectId, kind, title, body, approval, tags, link, asset: null, createdAt: t, updatedAt: t, revision: 1 };
+  const item: Item = { id: iid, projectId, kind, title, body, approval, decidedBy, tags, link, asset: null, createdAt: t, updatedAt: t, revision: 1 };
   const statements = [db.prepare(
-    'INSERT INTO items (workspace_id, id, project_id, kind, title, body, approval_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).bind(c.ws, iid, projectId, kind, title, body, approval, t, t)];
+    'INSERT INTO items (workspace_id, id, project_id, kind, title, body, approval_state, decided_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).bind(c.ws, iid, projectId, kind, title, body, approval, decidedBy, t, t)];
   if (link) {
     statements.push(db.prepare(
       'INSERT INTO links (workspace_id, item_id, url, host, provider, private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -680,13 +775,15 @@ on('GET', '/tasks', async (c) => {
 export function createTaskStatements(db: D1Database, ws: string, task: Task): D1PreparedStatement[] {
   return [
     db.prepare(
-      "INSERT INTO items (workspace_id, id, project_id, kind, title, source_item_id, created_at, updated_at) VALUES (?, ?, ?, 'task', ?, ?, ?, ?)",
-    ).bind(ws, task.id, task.projectId, task.title, task.sourceItemId, task.createdAt, task.createdAt),
+      "INSERT INTO items (workspace_id, id, project_id, kind, title, body, source_item_id, created_at, updated_at) VALUES (?, ?, ?, 'task', ?, ?, ?, ?, ?)",
+    ).bind(ws, task.id, task.projectId, task.title, task.details, task.sourceItemId, task.createdAt, task.createdAt),
     db.prepare(
-      'INSERT INTO tasks (workspace_id, item_id, due_date, priority, completed_at, recurrence, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    ).bind(ws, task.id, task.dueDate, task.priority, task.completedAt, task.recurrence, task.createdAt, task.createdAt),
+      'INSERT INTO tasks (workspace_id, item_id, due_date, priority, completed_at, recurrence, task_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(ws, task.id, task.dueDate, task.priority, task.completedAt, task.recurrence, task.type, task.createdAt, task.createdAt),
   ];
 }
+
+const detailsField = (body: Row) => str(body, 'details', { max: MAX_DETAILS_LENGTH, allowEmpty: true });
 
 on('POST', '/tasks', (c) => write(c, 'task.create', async () => {
   const tid = id(c.body, 'id')!;
@@ -700,7 +797,7 @@ on('POST', '/tasks', (c) => write(c, 'task.create', async () => {
   const t = now();
   const task: Task = {
     id: tid, projectId, title, dueDate, priority, completedAt: null, createdAt: t, updatedAt: t, revision: 1,
-    sourceItemId: null, recurrence, nextDue: dueDate,
+    sourceItemId: null, type: oneOf(c.body, 'type', TASK_TYPES) ?? 'todo', details: detailsField(c.body) ?? '', recurrence, nextDue: dueDate,
   };
   // The item and its task row commit together.
   return { statements: createTaskStatements(c.env.DB, c.ws, task), status: 201, body: task };
@@ -715,7 +812,7 @@ on('POST', '/items/:id/task', (c) => write(c, 'item.to_task', async () => {
     id: id(c.body, 'id')!, projectId: source.projectId,
     title: str(c.body, 'title', { max: 500 }) ?? source.title,
     dueDate: dateField(c.body, 'dueDate') ?? null, priority: oneOf(c.body, 'priority', PRIORITIES) ?? 'normal',
-    completedAt: null, createdAt: t, updatedAt: t, revision: 1, sourceItemId: source.id, recurrence: null, nextDue: null,
+    completedAt: null, createdAt: t, updatedAt: t, revision: 1, sourceItemId: source.id, type: oneOf(c.body, 'type', TASK_TYPES) ?? 'todo', details: detailsField(c.body) ?? '', recurrence: null, nextDue: null,
   };
   task.nextDue = task.dueDate;
   return { statements: createTaskStatements(c.env.DB, c.ws, task), status: 201, body: task };
@@ -744,6 +841,8 @@ on('PATCH', '/tasks/:id', (c) => write(c, 'task.update', async () => {
     completedAt: completed === undefined ? current.completedAt : completed ? (current.completedAt ?? t) : null,
     recurrence: recurrence === undefined ? current.recurrence : recurrence,
     projectId,
+    type: oneOf(c.body, 'type', TASK_TYPES) ?? current.type,
+    details: detailsField(c.body) ?? current.details,
     updatedAt: t, revision: rev + 1,
   };
   if (next.recurrence && !next.dueDate) throw badRequest('A repeating task needs a first due date.');
@@ -755,15 +854,15 @@ on('PATCH', '/tasks/:id', (c) => write(c, 'task.update', async () => {
   return {
     statements: [
       db.prepare(
-        `UPDATE tasks SET due_date = ?, priority = ?, completed_at = ?, recurrence = ?, updated_at = ?, revision = ?
+        `UPDATE tasks SET due_date = ?, priority = ?, completed_at = ?, recurrence = ?, task_type = ?, updated_at = ?, revision = ?
          WHERE workspace_id = ? AND item_id = ? AND revision = ?`,
-      ).bind(next.dueDate, next.priority, next.completedAt, next.recurrence, t, next.revision, c.ws, tid, rev),
-      // Title and project live on the item; only applied if the guarded task update above succeeded.
+      ).bind(next.dueDate, next.priority, next.completedAt, next.recurrence, next.type, t, next.revision, c.ws, tid, rev),
+      // Title, details and project live on the item; only applied if the guarded task update above succeeded.
       db.prepare(
-        `UPDATE items SET title = ?, project_id = ?, updated_at = ?, revision = revision + 1
-         WHERE workspace_id = ? AND id = ? AND (title <> ? OR project_id IS NOT ?)
+        `UPDATE items SET title = ?, body = ?, project_id = ?, updated_at = ?, revision = revision + 1
+         WHERE workspace_id = ? AND id = ? AND (title <> ? OR body <> ? OR project_id IS NOT ?)
            AND EXISTS (SELECT 1 FROM tasks WHERE workspace_id = ? AND item_id = ? AND revision = ? AND updated_at = ?)`,
-      ).bind(next.title, next.projectId, t, c.ws, tid, next.title, next.projectId, c.ws, tid, next.revision, t),
+      ).bind(next.title, next.details, next.projectId, t, c.ws, tid, next.title, next.details, next.projectId, c.ws, tid, next.revision, t),
     ],
     status: 200, body: next,
     guard: { index: 0, onStale: async () => new HttpError(409, 'conflict', 'This task changed elsewhere.', await taskOrThrow(db, c.ws, tid)) },

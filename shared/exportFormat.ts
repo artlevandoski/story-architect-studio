@@ -4,9 +4,15 @@
 //
 // Versioned independently of the app and the database (UPGRADE_POLICY.md):
 // readers accept every format version up to their own and refuse newer ones.
+// Version 2 (schema 13) adds questions, next steps, where things stand, AI
+// details, task types and who made a decision. An older studio would drop them
+// without a word, so it must refuse the file.
+
+import { listLines, splitNextAction } from './nextAction';
+import type { Standing } from './types';
 
 export const EXPORT_FORMAT = 'story-architect-studio-export';
-export const EXPORT_VERSION = 1;
+export const EXPORT_VERSION = 2;
 
 export interface ExportProject {
   id: string; name: string; type: string; color: string; state: string; favorite: boolean; nextAction: string | null;
@@ -14,6 +20,8 @@ export interface ExportProject {
   createdAt: string; updatedAt: string;
   /** Added in schema 10; absent from older exports. */
   lastAction?: string | null;
+  /** Added in version 2; absent from older exports. */
+  nextSteps?: string | null; standing?: Standing | null;
   /** Added in schema 7; absent from older exports. */
   logoItemId?: string | null; description?: string | null; githubUrl?: string | null; websiteUrl?: string | null;
 }
@@ -22,11 +30,15 @@ export interface ExportItem {
   sourceItemId: string | null; assetId: string | null; tags: string[];
   link: { url: string; private: boolean } | null;
   createdAt: string; updatedAt: string;
+  /** Added in version 2; absent from older exports. */
+  decidedBy?: string | null;
 }
 export interface ExportPin { id: string; projectId: string; itemId: string; position: number }
 export interface ExportTask {
   itemId: string; dueDate: string | null; priority: string; completedAt: string | null; recurrence: string | null;
   createdAt: string; updatedAt: string;
+  /** Added in version 2; absent from older exports. The details are the item's body. */
+  type?: string;
 }
 export interface ExportOccurrence { taskId: string; date: string; completedAt: string }
 export interface ExportEvent {
@@ -38,6 +50,14 @@ export interface ExportEvent {
 export interface ExportJournal {
   id: string; projectId: string; kind: string; body: string; nextAction: string | null; blockers: string | null; refs: string | null;
   durationMin: number | null; authorName: string; createdAt: string; updatedAt: string;
+  /** Added in schema 11; absent from older exports. */
+  workDate?: string | null;
+  /** Added in version 2; absent from older exports. */
+  aiName?: string | null; commit?: string | null; fullNote?: string | null;
+}
+export interface ExportQuestion {
+  id: string; projectId: string; question: string; status: string; answer: string | null; askedBy: string | null;
+  answeredAt: string | null; createdAt: string; updatedAt: string;
 }
 export interface ExportAsset {
   id: string; itemId: string; version: number; contentType: string; bytes: number; digest: string;
@@ -63,15 +83,17 @@ export interface ExportData {
   taskOccurrences: ExportOccurrence[];
   events: ExportEvent[];
   journal: ExportJournal[];
+  /** Added in version 2; read as empty from older exports. */
+  questions: ExportQuestion[];
   assets: ExportAsset[];
 }
 
-export const EXPORT_SCHEMA = 10;
+export const EXPORT_SCHEMA = 13;
 
-export function exportCounts(d: Pick<ExportData, 'projects' | 'items' | 'tasks' | 'events' | 'journal' | 'assets'>) {
+export function exportCounts(d: Pick<ExportData, 'projects' | 'items' | 'tasks' | 'events' | 'journal' | 'questions' | 'assets'>) {
   return {
     projects: d.projects.length, items: d.items.filter((i) => i.kind !== 'task').length, tasks: d.tasks.length,
-    events: d.events.length, journal: d.journal.length, artwork: d.assets.length,
+    events: d.events.length, journal: d.journal.length, questions: d.questions.length, artwork: d.assets.length,
   };
 }
 
@@ -129,6 +151,8 @@ export function markdownFiles(d: ExportData, paths = plannedPaths(d)): { path: s
   const tasks = new Map(d.tasks.map((t) => [t.itemId, t]));
   const journalBy = new Map<string, ExportJournal[]>();
   for (const j of d.journal) journalBy.set(j.projectId, [...(journalBy.get(j.projectId) ?? []), j]);
+  const questionsBy = new Map<string, ExportQuestion[]>();
+  for (const q of d.questions) questionsBy.set(q.projectId, [...(questionsBy.get(q.projectId) ?? []), q]);
   const assetsBy = new Map<string, ExportAsset[]>();
   for (const a of d.assets) assetsBy.set(a.itemId, [...(assetsBy.get(a.itemId) ?? []), a]);
   const eventsBy = new Map<string, ExportEvent[]>();
@@ -142,7 +166,8 @@ export function markdownFiles(d: ExportData, paths = plannedPaths(d)): { path: s
       for (const i of taskItems) {
         const t = tasks.get(i.id);
         const due = t?.dueDate ? ` (due ${t.dueDate}${t.recurrence ? `, repeats ${t.recurrence}` : ''})` : '';
-        out.push(`- [${t?.completedAt ? 'x' : ' '}] ${line(i.title)}${due}`);
+        out.push(`- [${t?.completedAt ? 'x' : ' '}] ${t?.type === 'test' ? '[Test] ' : ''}${line(i.title)}${due}`);
+        for (const l of i.body.trim() ? i.body.trim().split(/\r?\n/) : []) out.push(l.trim() ? `  ${l}` : '');
       }
       out.push('');
     }
@@ -152,7 +177,7 @@ export function markdownFiles(d: ExportData, paths = plannedPaths(d)): { path: s
       out.push(`## ${heading}`, '');
       for (const i of list) {
         out.push(`### ${line(i.title)}`, '');
-        if (i.approval) out.push(`Status: ${i.approval}`, '');
+        if (i.approval) out.push(`Status: ${i.approval}${i.decidedBy ? `, by ${line(i.decidedBy)}` : ''}`, '');
         if (i.link) out.push(`<${i.link.url}>${i.link.private ? ' (private)' : ''}`, '');
         for (const a of assetsBy.get(i.id) ?? []) {
           const rel = paths.asset.get(a.id)?.slice(folder.length + 1);
@@ -173,7 +198,25 @@ export function markdownFiles(d: ExportData, paths = plannedPaths(d)): { path: s
     if (p.githubUrl) out.push(`GitHub: <${p.githubUrl}>`, '');
     if (p.websiteUrl) out.push(`Website: <${p.websiteUrl}>`, '');
     if (p.lastAction) out.push('**Last action:**', '', p.lastAction.trim(), '');
-    if (p.nextAction) out.push('**Next action:**', '', p.nextAction.trim(), '');
+    const next = splitNextAction({ nextAction: p.nextAction, nextSteps: p.nextSteps });
+    // Text from before steps existed is exported as it was written.
+    if (next && !p.nextSteps) out.push('**Next action:**', '', p.nextAction!.trim(), '');
+    else if (next) out.push('**Next action:**', '', next.action, '', ...next.steps.map((x, n) => `${n + 1}. ${x}`), '');
+    if (p.standing) {
+      out.push('## Where things stand', '', `Reported ${p.standing.date}${p.standing.by ? ` by ${line(p.standing.by)}` : ''}`, '');
+      for (const [label, text] of [['Works', p.standing.works], ['Half done', p.standing.halfDone], ['Broken', p.standing.broken]] as const) {
+        if (text) out.push(`**${label}:**`, '', ...listLines(text).map((x) => `- ${x}`), '');
+      }
+    }
+    const questions = questionsBy.get(p.id) ?? [];
+    if (questions.length) {
+      out.push('## Questions', '');
+      for (const q of questions) {
+        out.push(`- ${line(q.question)} (${q.status}${q.askedBy ? `, asked by ${line(q.askedBy)}` : ''})`);
+        if (q.answer) out.push(`  Answer: ${line(q.answer)}`);
+      }
+      out.push('');
+    }
     out.push(...section(byProject.get(p.id) ?? [], folder));
     const events = eventsBy.get(p.id) ?? [];
     if (events.length) {
@@ -184,11 +227,14 @@ export function markdownFiles(d: ExportData, paths = plannedPaths(d)): { path: s
     const journal = journalBy.get(p.id) ?? [];
     if (journal.length) {
       out.push('## Journal', '');
-      for (const j of [...journal].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
-        out.push(`### ${j.createdAt.slice(0, 10)} ${j.kind === 'session' ? 'Session' : 'Entry'}${j.durationMin ? ` (${j.durationMin} min)` : ''}`, '');
+      const day = (j: ExportJournal) => j.workDate || j.createdAt.slice(0, 10);
+      for (const j of [...journal].sort((a, b) => day(a).localeCompare(day(b)) || a.createdAt.localeCompare(b.createdAt))) {
+        out.push(`### ${day(j)} ${j.kind === 'session' ? 'Session' : 'Entry'}${j.durationMin ? ` (${j.durationMin} min)` : ''}${j.aiName ? `, ${line(j.aiName)}` : ''}`, '');
         if (j.body.trim()) out.push(j.body.trim(), '');
         if (j.nextAction) out.push('Next:', '', j.nextAction.trim(), '');
         if (j.blockers) out.push(`Blockers: ${line(j.blockers)}`, '');
+        if (j.commit) out.push(`Commit: ${line(j.commit)}`, '');
+        if (j.fullNote) out.push('Full note:', '', ...j.fullNote.trim().split(/\r?\n/).map((l) => `> ${l}`.trimEnd()), '');
       }
     }
     files.push({ path: `${folder}/${slug(p.name, 'project')}.md`, text: out.join('\n').trimEnd() + '\n' });
@@ -207,7 +253,7 @@ export function readme(d: ExportData): string {
     'Story Architect Studio export',
     '',
     `Exported ${d.exportedAt} from workspace "${d.workspace.name}".`,
-    `Contains ${c.projects} projects, ${c.items} items, ${c.tasks} tasks, ${c.events} events, ${c.journal} journal entries and ${c.artwork} artwork files.`,
+    `Contains ${c.projects} projects, ${c.items} items, ${c.tasks} tasks, ${c.events} events, ${c.journal} journal entries, ${c.questions} questions and ${c.artwork} artwork files.`,
     d.includesPrivateLinks ? 'Private links are included.' : `Private links are left out (${d.privateLinksOmitted}).`,
     'Items in the trash are not included.',
     '',
@@ -235,12 +281,14 @@ export function parseExport(json: unknown): ExportData {
   for (const key of ['projects', 'items', 'pins', 'tasks', 'taskOccurrences', 'events', 'journal', 'assets'] as const) {
     if (!Array.isArray(d[key])) throw new ExportFormatError(`export.json is missing ${key}.`);
   }
+  if (d.questions === undefined && d.version < 2) d.questions = [];
+  if (!Array.isArray(d.questions)) throw new ExportFormatError('export.json is missing questions.');
   return d as ExportData;
 }
 
 // ---------- import plan ----------
 
-export type RestoreKind = 'projects' | 'items' | 'tasks' | 'events' | 'pins' | 'journal' | 'assets';
+export type RestoreKind = 'projects' | 'items' | 'tasks' | 'events' | 'pins' | 'journal' | 'questions' | 'assets';
 export interface RestoreStep { kind: RestoreKind | 'links'; records: Record<string, unknown>[] }
 
 /** IDs per kind, for asking the studio which records already exist. */
@@ -248,13 +296,22 @@ export function restoreIds(d: ExportData): Record<RestoreKind, string[]> {
   return {
     projects: d.projects.map((p) => p.id), items: d.items.map((i) => i.id), tasks: d.tasks.map((t) => t.itemId),
     events: d.events.map((e) => e.id), pins: d.pins.map((p) => p.id), journal: d.journal.map((j) => j.id),
+    questions: d.questions.map((q) => q.id),
     assets: d.assets.map((a) => a.id),
   };
 }
 
+/** The studio takes 2 MB per request; full notes can fill that long before a chunk is full. */
+export const MAX_CHUNK_BYTES = 1_500_000;
 const chunks = <T,>(list: T[], size: number): T[][] => {
   const out: T[][] = [];
-  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  for (const x of list) {
+    const own = encoder.encode(JSON.stringify(x)).length + 1;
+    const last = out[out.length - 1];
+    if (!last || last.length >= size || bytes + own > MAX_CHUNK_BYTES) { out.push([x]); bytes = own; } else { last.push(x); bytes += own; }
+  }
   return out;
 };
 
@@ -277,6 +334,7 @@ export function restoreSteps(d: ExportData, size = 200): RestoreStep[] {
   add('events', [...d.events].sort((a, b) => Number(!!a.seriesId) - Number(!!b.seriesId)).map((e) => ({ ...e })));
   add('pins', d.pins.map((p) => ({ ...p })));
   add('journal', d.journal.map((j) => ({ ...j })));
+  add('questions', d.questions.map((q) => ({ ...q })));
   const itemIds = new Set(d.items.map((i) => i.id));
   add('links', [
     ...d.items.filter((i) => i.sourceItemId && itemIds.has(i.sourceItemId)).map((i) => ({ itemId: i.id, sourceItemId: i.sourceItemId })),

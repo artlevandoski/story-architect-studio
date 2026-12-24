@@ -20,7 +20,19 @@ export interface WritePlan {
    * rolled back and `onStale` supplies the conflict error.
    */
   guard?: { index: number; onStale: () => Promise<HttpError> };
+  /**
+   * Optional condition for the whole write, checked inside the transaction
+   * before anything else (see onlyIf). When it no longer holds, nothing is
+   * saved and `onStale` supplies the error. Use it when statements touch many
+   * rows that no single revision covers.
+   */
+  expect?: { statement: D1PreparedStatement; onStale: () => Promise<HttpError> };
 }
+
+/** A statement that stops its transaction unless the SQL condition is true. */
+export const onlyIf = (db: D1Database, condition: string, binds: unknown[]): D1PreparedStatement =>
+  // SQLite has no plain way to raise an error outside a trigger; json() of a text that is not JSON does.
+  db.prepare(`SELECT CASE WHEN (${condition}) THEN 1 ELSE json('stale') END AS ok`).bind(...binds);
 
 export function idempotencyKey(request: Request): string {
   const key = request.headers.get('idempotency-key');
@@ -59,16 +71,17 @@ export async function runIdempotent(
   // guarded statement changed a row; otherwise we undo and report a conflict.
   let results: D1Result[];
   try {
-    results = await ctx.db.batch([...p.statements, record]);
+    results = await ctx.db.batch([...(p.expect ? [p.expect.statement] : []), ...p.statements, record]);
   } catch (e) {
     const again = await findReplay(ctx, digest);
     if (again) return again; // a concurrent duplicate won the race
+    if (p.expect && e instanceof Error && /malformed JSON/i.test(e.message)) throw await p.expect.onStale();
     throw constraintError(e);
   }
   // Guarded statements update one row by primary key and expected revision, so
   // they change either that row or nothing. D1 also counts rows written by
   // triggers (the change log, migration 0004), so test for "nothing", not "one".
-  if (p.guard && (results[p.guard.index]?.meta.changes ?? 0) === 0) {
+  if (p.guard && (results[p.guard.index + (p.expect ? 1 : 0)]?.meta.changes ?? 0) === 0) {
     // Stale revision raced past the pre-check. Nothing else in the plan may run
     // unguarded, so plans with guards only contain statements scoped by the same
     // revision condition. Remove the ledger entry so a corrected retry can proceed.

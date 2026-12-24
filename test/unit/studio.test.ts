@@ -4,7 +4,7 @@ import { buildHandoff, redactLocalPaths, PATH_PLACEHOLDER, type HandoffInput } f
 import { decodeDataImage, parsePrototypeExport, planCounts, planPrototypeImport, stableId } from '../../shared/prototype';
 import { TEMPLATES } from '../../shared/templates';
 import { ID_RE } from '../../shared/ids';
-import { PROJECT_TYPES, type Item, type Project } from '../../shared/types';
+import { PROJECT_TYPES, type Item, type Project, type Question, type Task } from '../../shared/types';
 
 describe('links', () => {
   it('detects providers by host suffix', () => {
@@ -26,19 +26,19 @@ describe('links', () => {
 });
 
 const project: Project = {
-  id: 'p', name: 'Night Shift', type: 'Novel', color: '#7BF2BD', state: 'active', favorite: false, lastAction: null, nextAction: 'Revise chapter two',
+  id: 'p', name: 'Night Shift', type: 'Novel', color: '#7BF2BD', state: 'active', favorite: false, lastAction: null, nextAction: 'Revise chapter two', nextSteps: null, standing: null,
   createdAt: '', updatedAt: '', revision: 1, coverItemId: null, coverAssetId: null, logoItemId: null, logoAssetId: null,
   description: null, githubUrl: null, websiteUrl: null, templateKey: null, sessionStartedAt: null,
 };
 const item = (over: Partial<Item>): Item => ({
-  id: Math.random().toString(36), projectId: 'p', kind: 'note', title: 't', body: '', approval: null, tags: [], link: null, asset: null,
+  id: Math.random().toString(36), projectId: 'p', kind: 'note', title: 't', body: '', approval: null, decidedBy: null, tags: [], link: null, asset: null,
   createdAt: '', updatedAt: '', revision: 1, ...over,
 });
 
 describe('AI handoff', () => {
   const note = item({ id: 'n1', title: 'Outline', body: 'Draft lives in C:\\Users\\Robin\\Documents\\night.docx and \\\\nas\\share\\x' });
   const base: HandoffInput = {
-    project, latestSession: null, openTasks: [], selectedNoteIds: [], includePrivateLinks: false, includeOtherLinks: false,
+    project, latestSession: null, openTasks: [], questions: [], selectedNoteIds: [], includePrivateLinks: false, includeOtherLinks: false,
     items: [
       note,
       item({ kind: 'decision', title: 'First person narrator', approval: 'approved' }),
@@ -63,6 +63,28 @@ describe('AI handoff', () => {
     expect(md).not.toContain('Outline'); // notes only when selected
   });
 
+  it('includes steps, where things stand, task details and open questions', () => {
+    const task = (over: Partial<Task>): Task => ({
+      id: 't', projectId: 'p', title: 'T', dueDate: null, priority: 'normal', completedAt: null, createdAt: '', updatedAt: '', revision: 1,
+      sourceItemId: null, type: 'todo', details: '', recurrence: null, nextDue: null, ...over,
+    });
+    const question = (over: Partial<Question>): Question => ({
+      id: 'q', projectId: 'p', question: 'Q', status: 'open', answer: null, askedBy: null, answeredAt: null, createdAt: '', updatedAt: '', revision: 1, ...over,
+    });
+    const md = buildHandoff({
+      ...base,
+      project: { ...project, nextSteps: 'Read it aloud\n- Cut the prologue', standing: { works: 'Chapter one', halfDone: null, broken: 'The ending', date: '2026-12-20', by: 'Claude Code' } },
+      openTasks: [task({ title: 'Print a proof', type: 'test', details: 'On A4.\nBoth sides.' })],
+      questions: [question({ question: 'Which ending?' }), question({ question: 'Old one', status: 'dismissed' })],
+    }, 'markdown');
+    expect(md).toContain('- Revise chapter two\n  1. Read it aloud\n  2. Cut the prologue');
+    expect(md).toContain('Reported 2026-12-20 by Claude Code.\n\n- Works:\n  - Chapter one\n- Broken:\n  - The ending');
+    expect(md).not.toContain('Half done');
+    expect(md).toContain('- [ ] [Test] Print a proof\n  On A4.\n  Both sides.');
+    expect(md).toContain('- Which ending?');
+    expect(md).not.toContain('Old one');
+  });
+
   it('includes selected notes with local paths removed', () => {
     const md = buildHandoff({ ...base, selectedNoteIds: ['n1'], includePrivateLinks: true, includeOtherLinks: true }, 'claude');
     expect(md).toContain('## Outline');
@@ -70,6 +92,16 @@ describe('AI handoff', () => {
     expect(md).toContain(PATH_PLACEHOLDER);
     expect(md).toContain('Private chat');
     expect(md).toContain('Working agreements');
+  });
+
+  it('uses the project next action, never one left on the last session', () => {
+    const latestSession = { ...base.latestSession!, nextAction: 'Old step' };
+    const md = buildHandoff({ ...base, project: { ...base.project, nextAction: 'Edited on the Overview' }, latestSession }, 'markdown');
+    expect(md).toContain('- Edited on the Overview');
+    expect(md).not.toContain('Old step');
+    const cleared = buildHandoff({ ...base, project: { ...base.project, nextAction: null }, latestSession }, 'markdown');
+    expect(cleared).toContain('No next action recorded yet.');
+    expect(cleared).not.toContain('Old step');
   });
 
   it('produces plain text without Markdown headings', () => {

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiFailure } from './api';
 import { AssetImage } from './media';
-import type { Project, Task } from '../../shared/types';
+import type { JournalEntry, Project, Task } from '../../shared/types';
 import { QUEUED, useStudio, useWrite } from './data';
 import { usePendingDone } from './offline/hooks';
-import { bucketTask, effectiveDue } from '../../shared/dates';
+import { bucketTask, effectiveDue, localDateOf } from '../../shared/dates';
 import { describeRule, parseRule } from '../../shared/recurrence';
 
 // ---------- icons (simple line icons, aria-hidden; text labels always accompany them) ----------
@@ -102,7 +102,7 @@ export function SaveError({ error, onRetry }: { error: ApiFailure | null; onRetr
 
 // ---------- dialog ----------
 
-export function Dialog({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ open, title, onClose, children, wide = false }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -114,8 +114,9 @@ export function Dialog({ open, title, onClose, children }: { open: boolean; titl
     }
     if (!open && d.open) d.close();
   }, [open]);
+  // The browser reports a close a moment later; by then the dialog may be open again.
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="dialog-title" onCancel={onClose}>
+    <dialog ref={ref} className={wide ? 'wide' : undefined} onClose={() => { if (!ref.current?.open) onClose(); }} aria-labelledby="dialog-title" onCancel={onClose}>
       <div className="dialog-head">
         <h2 id="dialog-title">{title}</h2>
         <button type="button" className="btn icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
@@ -192,6 +193,15 @@ export function repeatText(recurrence: string | null, startDate: string | null):
   return r.ok ? describeRule(r.rule, startDate) : 'Repeats';
 }
 
+/** When a journal entry's work was done; a session added later also says when it was added. */
+export function journalWhen(j: Pick<JournalEntry, 'createdAt' | 'workDate'>): string {
+  const saved = new Date(j.createdAt);
+  if (!j.workDate || j.workDate === localDateOf(saved)) return saved.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const [y, m, d] = j.workDate.split('-').map(Number);
+  const day = (x: Date) => x.toLocaleDateString(undefined, { dateStyle: 'medium' });
+  return `${day(new Date(y!, m! - 1, d))} (added ${day(saved)})`;
+}
+
 /** A task row. Completion writes the single task record; every view refreshes from it. */
 export function TaskRow({ task, projects, showProject = true, children, onEdit, compact = false }: {
   task: Task; projects: Project[]; showProject?: boolean; children?: ReactNode; onEdit?: (t: Task) => void;
@@ -228,6 +238,7 @@ export function TaskRow({ task, projects, showProject = true, children, onEdit, 
       </label>
       {!compact && <span className="task-meta">
         {showProject && <ProjectBadge project={project} />}
+        {task.type === 'test' && <span className="pill">Test</span>}
         <span className={'due ' + bucket}>{done ? 'Done' : dueLabel(task, today)}</span>
         {pending !== undefined && <span className="pill waiting" title="Saved on this device, not yet sent">Waiting to send</span>}
         {task.priority === 'high' && !done && <span className="prio">High priority</span>}
@@ -239,6 +250,12 @@ export function TaskRow({ task, projects, showProject = true, children, onEdit, 
           </button>
         )}
       </span>}
+      {!compact && task.details && (
+        <details className="task-details">
+          <summary aria-label={`Details of ${task.title}`}>Details</summary>
+          <p className="pre">{task.details}</p>
+        </details>
+      )}
       {children}
       <SaveError error={w.error} onRetry={toggle} />
     </li>
@@ -262,4 +279,29 @@ export function useConfirm() {
     </Dialog>
   );
   return { ask, element };
+}
+
+/**
+ * Keeps the keyboard's place when the row it is on goes away, for example after
+ * a question is answered: focus moves to the next row, or to the page's main heading.
+ * Give ref to the row and call acted() when one of its buttons starts something.
+ */
+export function useKeepFocus<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const used = useRef(false);
+  useLayoutEffect(() => {
+    const row = ref.current;
+    return () => {
+      const at = document.activeElement;
+      // A button turned off while saving has already lost focus to the page.
+      if (!row || !(row.contains(at) || (used.current && (!at || at === document.body)))) return;
+      const beside = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLElement>('button');
+      setTimeout(() => {
+        const to = beside?.isConnected ? beside : document.querySelector<HTMLElement>('#next-h, main h2');
+        if (to && to !== beside) to.tabIndex = -1;
+        to?.focus();
+      });
+    };
+  }, []);
+  return { ref, acted: () => { used.current = true; } };
 }

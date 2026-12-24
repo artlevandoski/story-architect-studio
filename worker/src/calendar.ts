@@ -503,7 +503,7 @@ on('POST', '/calendar/import/commit', (c) => write(c, 'calendar.import', async (
     tasks.push({
       id: id(raw, 'id')!, projectId: id(raw, 'projectId', false) ?? null, title: str(raw, 'title', { max: 500, required: true })!,
       dueDate, priority: oneOf(raw, 'priority', PRIORITIES) ?? 'normal', completedAt: raw.completed === true ? t : null,
-      createdAt: t, updatedAt: t, revision: 1, sourceItemId: null, recurrence, nextDue: dueDate,
+      createdAt: t, updatedAt: t, revision: 1, sourceItemId: null, type: 'todo', details: '', recurrence, nextDue: dueDate,
     });
   }
 
