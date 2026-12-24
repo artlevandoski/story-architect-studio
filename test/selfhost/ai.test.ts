@@ -82,7 +82,13 @@ async function studio() {
     call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method, params }, { authorization: `Bearer ${token}`, ...headers });
   const tool = async (token: string, name: string, args: Record<string, unknown> = {}) => {
     const r = (await rpc(token, 'tools/call', { name, arguments: args })).body.result;
-    return { text: r.content[0].text as string, data: r.structuredContent, error: !!r.isError };
+    // Structured data would hide the text from Claude Code, and with it the whole update.
+    expect(r.structuredContent).toBeUndefined();
+    const text = r.content[0].text as string;
+    return { text, error: !!r.isError, data: {
+      session_id: /session_id: (\S+)/.exec(text)?.[1], studio_id: /Studio ID: ([0-9a-f-]{36})/.exec(text)?.[1], resumed: text.startsWith('Session continued'),
+      projects: [...text.matchAll(/^- (.+) \(Studio ID: /gm)].map((m) => ({ name: m[1] })),
+    } };
   };
   const key = async (name: string, projects: string[] | null = null, canSend = true) => (await owner.ai('/keys', { name, projects, canSend })).body.key as string;
   return { s, data, call, cookie, owner, project, enable, rpc, tool, key };
@@ -171,6 +177,7 @@ describe('AI connections', () => {
     await t.owner.send('POST', '/items', { id: crypto.randomUUID(), kind: 'decision', title: 'Use brass lamps', approval: 'approved', projectId: a });
     await t.owner.send('POST', '/items', { id: crypto.randomUUID(), kind: 'decision', title: 'Add a whale', approval: 'proposed', projectId: a });
     const second = (await t.tool(key, 'start_session', { project: a })).text;
+    expect(second).toContain('without a name mean Harbor Lights');
     expect(second).toContain('**New:** Use brass lamps');
     expect(second.indexOf('Add a whale')).toBeGreaterThan(second.indexOf('## Decisions not approved yet'));
     // Another connection has its own memory of what it saw.
@@ -185,9 +192,11 @@ describe('AI connections', () => {
     // Started in the studio: the AI finds the only one, and asks when there are two.
     await t.owner.send('POST', `/projects/${a}/session`, { action: 'start' });
     const sa = await t.tool(key, 'start_session');
+    // A second conversation without a project is asked, not put on the first one's project.
+    expect(await t.tool(key, 'start_session')).toMatchObject({ error: true, text: expect.stringContaining('ask the owner') });
     expect(sa.data).toMatchObject({ studio_id: a, resumed: false });
     await t.owner.send('POST', `/projects/${b}/session`, { action: 'start' });
-    expect(await t.tool(key, 'start_session')).toMatchObject({ error: true, text: expect.stringContaining('several projects') });
+    expect(await t.tool(key, 'start_session')).toMatchObject({ error: true, text: expect.stringContaining('Started in the studio:\n- ') });
     const sb = await t.tool(key, 'start_session', { project: b });
     expect((await t.tool(key, 'start_session', { project: a })).data).toMatchObject({ session_id: sa.data.session_id, resumed: true });
     expect(await t.owner.get('/ai-sessions')).toHaveLength(2);
@@ -199,7 +208,7 @@ describe('AI connections', () => {
     const other = await t.key('Codex');
     expect((await t.tool(other, 'end_session', { session_id: sa.data.session_id, note: NOTE('Harbor Lights', a) })).error).toBe(true);
 
-    expect((await t.tool(key, 'end_session', { session_id: sa.data.session_id, note: NOTE('Harbor Lights', a) })).data.status).toBe('waiting_for_review');
+    expect((await t.tool(key, 'end_session', { session_id: sa.data.session_id, note: NOTE('Harbor Lights', a) })).text).toContain("waiting for the owner's review");
     const list = await t.owner.get('/ai-sessions');
     expect(list.map((x: any) => [x.projectName, x.status])).toEqual([['Harbor Lights', 'waiting'], ['Night Market', 'open']]);
     const before = await t.owner.get(`/projects/${a}`);

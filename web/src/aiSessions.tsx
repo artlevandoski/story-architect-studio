@@ -37,7 +37,7 @@ function Row({ s, named, onReview }: { s: AiSession; named: boolean; onReview: (
         </>
       ) : (
         <>
-          <p>{s.aiName} is in a session{on}{elapsed !== null && ` · ${formatMinutes(elapsed)}`}. <span className="muted small">To finish, tell it “End the studio session”.</span></p>
+          <p>{s.aiName} is in a session{on}{elapsed !== null && ` · ${formatMinutes(elapsed)}`}. <span className="muted small">To finish, tell it “End Studio Session”.</span></p>
           <button type="button" className="btn small" disabled={w.pending} onClick={() => void hide()} aria-label={`Hide the session of ${s.aiName}${on}`}>Hide</button>
         </>
       )}
@@ -60,10 +60,11 @@ export function SayToStart({ project }: { project: Project }) {
   const { data } = useAiAccess();
   const { toast } = useStudio();
   if (!data?.enabled || !data.connections.some((c) => c.canSend && (!c.projects || c.projects.includes(project.id)))) return null;
-  const say = `Start a studio session on ${project.name}`;
+  const say = `Start Studio Session on ${project.name}`;
   return (
     <p className="ai-say muted small">Working with a connected AI? Tell it: <strong>{say}</strong>{' '}
-      <button type="button" className="btn small" onClick={async () => toast(await copyText(say) ? 'Copied. Paste it into the chat.' : 'Could not copy. Type it into the chat.')}>Copy</button>
+      <button type="button" className="btn small" onClick={async () => toast(await copyText(say) ? 'Copied. Paste it into the chat.' : 'Could not copy. Type it into the chat.')}>Copy</button>{' '}
+      Later in the same chat, “Start Studio Session” is enough.
     </p>
   );
 }
