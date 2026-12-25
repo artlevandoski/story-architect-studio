@@ -120,7 +120,8 @@ export function buildBrief({ detail, since, today, zone, ending }: BriefInput): 
   const s = detail.lastSession;
   if (s) {
     section('Last session', [
-      ...(s.body ? [`- ${line(s.body, 3000)}`] : []), ...(s.blockers ? [`- Blocked by: ${line(s.blockers)}`] : []), ...(s.commit ? [`- Commit: ${line(s.commit)}`] : []),
+      // A session from a note keeps its list, one point per line.
+      ...listLines(s.body).map((l) => `- ${line(l, 3000)}`), ...(s.blockers ? [`- Blocked by: ${line(s.blockers)}`] : []), ...(s.commit ? [`- Commit: ${line(s.commit)}`] : []),
     ], `${workDay(s, zone)}, by ${s.aiName || s.authorName}.`);
   }
 

@@ -5,10 +5,10 @@ import type { Project, ProjectDetail } from '../../shared/types';
 
 type C = Awaited<ReturnType<typeof client>>;
 
-async function artwork(a: C, projectId: string, logo = false) {
+async function artwork(a: C, projectId: string, logo = false, artRole?: string) {
   const o = fakePng(200, 3), t = fakePng(40, 4);
   const made = (await a.send('POST', '/artwork', {
-    id: uid(), assetId: uid(), projectId, title: 'Mark', label: 'approved', logo,
+    id: uid(), assetId: uid(), projectId, title: 'Mark', label: 'approved', logo, artRole,
     contentType: 'image/png', bytes: o.byteLength, digest: await sha256Hex(o), width: 20, height: 20,
     thumbType: 'image/png', thumbBytes: t.byteLength, thumbDigest: await sha256Hex(t),
   })).body;
@@ -82,6 +82,56 @@ describe('project banner details', () => {
     const entry = ((await a.get('/trash')).body as { id: string; entityId: string }[]).find((e) => e.entityId === second.item.id)!;
     expect((await a.send('POST', `/trash/${entry.id}/purge`, {})).status).toBe(200);
     expect((await projectOf(a, p.id)).logoItemId).toBeNull();
+  });
+
+  it('keeps a picture uploaded as the logo or cover apart from the artwork, until the owner lists it there', async () => {
+    const a = await client('tester-a');
+    const p = (await a.send('POST', '/projects', { id: uid(), name: 'Role Test', type: 'Software' })).body as Project;
+    const other = (await a.send('POST', '/projects', { id: uid(), name: 'Role Elsewhere', type: 'Software' })).body as Project;
+    const read = async (id: string) => (await a.get(`/items/${id}`)).body;
+    const plain = await artwork(a, p.id, true);
+    expect(plain.item.artRole).toBeNull();
+    const art = await artwork(a, p.id, true, 'logo');
+    expect(art.item.artRole).toBe('logo');
+    expect((await projectOf(a, p.id)).logoItemId).toBe(art.item.id);
+    const inProject = ((await a.get(`/projects/${p.id}`)).body as ProjectDetail).items;
+    expect(inProject.map((i) => i.artRole).sort()).toEqual(['logo', null]);
+
+    // Search says what it is, so it can open the right place.
+    const found = (await a.get('/search?q=Mark')).body as { id: string; artRole?: string }[];
+    expect(found.find((r) => r.id === art.item.id)?.artRole).toBe('logo');
+    expect(found.find((r) => r.id === plain.item.id)).not.toHaveProperty('artRole');
+
+    // Another edit and a restored version keep it; the owner changes it both ways.
+    let item = await read(art.item.id);
+    const cursor = (await a.get('/sync')).body.cursor;
+    item = (await a.send('PATCH', `/items/${item.id}`, { title: 'Mark two', revision: item.revision })).body;
+    expect(item.artRole).toBe('logo');
+    item = (await a.send('PATCH', `/items/${item.id}`, { artRole: null, revision: item.revision })).body;
+    expect((await read(item.id)).artRole).toBeNull();
+    item = (await a.send('PATCH', `/items/${item.id}`, { artRole: 'cover', revision: item.revision })).body;
+    expect((await read(item.id)).artRole).toBe('cover');
+    const old = (await a.get(`/items/${item.id}/revisions`)).body.at(-1);
+    item = (await a.send('POST', `/items/${item.id}/restore`, { revisionId: old.id, revision: item.revision })).body;
+    expect(await read(item.id)).toMatchObject({ title: 'Mark', artRole: 'cover' });
+    const changes = (await a.get(`/sync?after=${cursor}`)).body.changes as { entity: string; id: string }[];
+    expect(changes.some((x) => x.entity === 'item' && x.id === item.id)).toBe(true);
+
+    // The trash gives it back as it was.
+    await a.send('POST', `/items/${item.id}/trash`, {});
+    const entry = ((await a.get('/trash')).body as { id: string; entityId: string }[]).find((e) => e.entityId === item.id)!;
+    expect((await a.send('POST', `/trash/${entry.id}/restore`, {})).status).toBe(200);
+    item = await read(item.id);
+    expect(item.artRole).toBe('cover');
+
+    // Refused: an unknown use, and anything that is not artwork.
+    expect((await a.send('PATCH', `/items/${item.id}`, { artRole: 'banner', revision: item.revision })).status).toBe(400);
+    const note = (await a.send('POST', '/items', { id: uid(), kind: 'note', title: 'Not art', projectId: p.id })).body;
+    expect((await a.send('PATCH', `/items/${note.id}`, { artRole: 'logo', revision: note.revision })).status).toBe(400);
+
+    // In another project it is ordinary artwork.
+    expect((await a.send('POST', `/items/${item.id}/file`, { projectId: other.id, revision: item.revision })).body.artRole).toBeNull();
+    expect((await read(item.id)).artRole).toBeNull();
   });
 
   it('reports when a project was last used: its own changes, its items and its journal', async () => {

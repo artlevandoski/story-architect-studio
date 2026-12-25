@@ -1,10 +1,8 @@
 // AIs at work through a connection, and their notes waiting for review.
 import { useResource, useStudio, useWrite } from './data';
-import { copyText } from './device';
 import { formatMinutes, useElapsed } from './forms';
 import { IncomingNote } from './noteForm';
 import { Dialog, Icon, SaveError } from './ui';
-import { useAiAccess } from './aiConnections';
 import type { AiSession, Project } from '../../shared/types';
 
 export function useAiSessions(projectId?: string): AiSession[] {
@@ -52,19 +50,5 @@ export function ReviewDialog({ session, projects, onClose }: { session: AiSessio
     <Dialog open={!!project} title={session ? `Note from ${session.aiName}` : ''} wide onClose={onClose}>
       {session && project && <IncomingNote key={session.id} session={session} project={project} onDone={onClose} />}
     </Dialog>
-  );
-}
-
-/** While the studio's timer runs and no AI has joined: what to say, since the studio cannot start a chat itself. */
-export function SayToStart({ project }: { project: Project }) {
-  const { data } = useAiAccess();
-  const { toast } = useStudio();
-  if (!data?.enabled || !data.connections.some((c) => c.canSend && (!c.projects || c.projects.includes(project.id)))) return null;
-  const say = `Start Studio Session on ${project.name}`;
-  return (
-    <p className="ai-say muted small">Working with a connected AI? Tell it: <strong>{say}</strong>{' '}
-      <button type="button" className="btn small" onClick={async () => toast(await copyText(say) ? 'Copied. Paste it into the chat.' : 'Could not copy. Type it into the chat.')}>Copy</button>{' '}
-      Later in the same chat, “Start Studio Session” is enough.
-    </p>
   );
 }

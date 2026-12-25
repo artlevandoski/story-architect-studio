@@ -87,7 +87,7 @@ export function NextActionForm({ project, done = false, onDone }: { project: Pro
       {!done && (
         <label className="field">Where you left off
           <textarea value={lastAction} onChange={(e) => setLastAction(e.target.value)} rows={3} maxLength={MAX_LAST_ACTION_LENGTH} aria-describedby="left-off-help" />
-          <span id="left-off-help" className="muted small">Ending a session fills this in.</span>
+          <span id="left-off-help" className="muted small">Log work fills this in.</span>
         </label>
       )}
       {missing && <p className="save-error" role="alert">Write the next action above its steps.</p>}

@@ -322,7 +322,7 @@ on('POST', '/tasks/:id/occurrences', (c) => write(c, 'task.occurrence', async ()
 
 // ---------- work sessions ----------
 
-/** Starts (or cancels) the timer for a work session on a project. End session in the journal stops it. */
+/** Starts or cancels a timer on a project. Only pages from before 0.1.9 use it, until they are reloaded. */
 on('POST', '/projects/:id/session', (c) => write(c, 'project.session', async () => {
   const project = await projectOrThrow(c.env.DB, c.ws, c.params[0]!);
   const action = oneOf(c.body, 'action', ['start', 'cancel'] as const);

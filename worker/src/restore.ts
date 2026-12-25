@@ -12,7 +12,7 @@ import {
 } from './api';
 import { checkLink, checkProjectLink, MAX_DESCRIPTION_LENGTH, type ProjectLinkKind } from '../../shared/links';
 import {
-  ARTWORK_LABELS, DECISION_STATES, EVENT_KINDS, IMAGE_TYPES, ITEM_KINDS, MAX_ANSWER_LENGTH, MAX_COMMIT_LENGTH, MAX_FULL_NOTE_LENGTH, MAX_LAST_ACTION_LENGTH,
+  ART_ROLES, ARTWORK_LABELS, DECISION_STATES, EVENT_KINDS, IMAGE_TYPES, ITEM_KINDS, MAX_ANSWER_LENGTH, MAX_COMMIT_LENGTH, MAX_FULL_NOTE_LENGTH, MAX_LAST_ACTION_LENGTH,
   MAX_NAME_LENGTH, MAX_NEXT_ACTION_LENGTH, MAX_ORIGINAL_BYTES, MAX_QUESTION_LENGTH, MAX_THUMB_BYTES, PRIORITIES, PROJECT_STATES, QUESTION_STATES, TASK_TYPES, THUMB_TYPES,
 } from '../../shared/types';
 
@@ -176,11 +176,12 @@ on('POST', '/restore/commit', (c) => write(c, 'restore.commit', async () => {
         : itemKind === 'decision' ? oneOf(r, 'approval', DECISION_STATES) ?? 'proposed' : null;
       const itemId = id(r, 'id')!;
       statements.push(db.prepare(
-        `INSERT INTO items (workspace_id, id, project_id, kind, title, body, approval_state, decided_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (workspace_id, id, project_id, kind, title, body, approval_state, decided_by, art_role, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(c.ws, itemId, id(r, 'projectId', false) ?? null, itemKind, str(r, 'title', { max: 500, required: true }),
         str(r, 'body', { max: 20_000, allowEmpty: true, keepSpace: true }) ?? '', approval,
-        itemKind === 'decision' ? str(r, 'decidedBy', { max: MAX_NAME_LENGTH, allowEmpty: true }) || null : null, instant(r, 'createdAt'), instant(r, 'updatedAt')));
+        itemKind === 'decision' ? str(r, 'decidedBy', { max: MAX_NAME_LENGTH, allowEmpty: true }) || null : null,
+        itemKind === 'artwork' ? oneOf(r, 'artRole', ART_ROLES) ?? null : null, instant(r, 'createdAt'), instant(r, 'updatedAt')));
       statements.push(...tagStatements(db, c.ws, itemId, tagList(r) ?? [], t, null));
       if (itemKind === 'link') {
         const link = r.link && typeof r.link === 'object' ? r.link as Row : null;

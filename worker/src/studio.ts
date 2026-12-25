@@ -3,7 +3,7 @@
 import { HttpError, badRequest, json, notFound } from './http';
 import type { WritePlan } from './mutations';
 import {
-  ITEM_SELECT, JOURNAL_COLUMNS, JOURNAL_DAY, JOURNAL_FROM, JOURNAL_SELECT, PROJECT_SELECT, QUESTION_SELECT, dayZone, id, lastSessionOf, lastSessions, itemOrThrow, nextActionFields, now, on, pastDate, projectOrThrow, revision, str, tagList, tagStatements,
+  ITEM_SELECT, JOURNAL_COLUMNS, JOURNAL_DAY, JOURNAL_FROM, JOURNAL_SELECT, PROJECT_SELECT, QUESTION_SELECT, dayZone, id, lastSessionOf, lastSessions, itemOrThrow, nextActionFields, now, on, oneOf, pastDate, projectOrThrow, revision, str, tagList, tagStatements,
   toItem, toJournal, toProject, toQuestion, write, type Ctx, type Row,
 } from './api';
 import { newId } from '../../shared/ids';
@@ -12,7 +12,7 @@ import { workDay } from '../../shared/journal';
 import { joinNextAction, splitNextAction } from '../../shared/nextAction';
 import { checkLink } from '../../shared/links';
 import {
-  ARTWORK_LABELS, DECISION_STATES, MAX_COMMIT_LENGTH, MAX_FULL_NOTE_LENGTH, MAX_NAME_LENGTH, MAX_NEXT_ACTION_LENGTH, QUESTION_STATE_LABELS,
+  ART_ROLES, ARTWORK_LABELS, DECISION_STATES, MAX_COMMIT_LENGTH, MAX_FULL_NOTE_LENGTH, MAX_NAME_LENGTH, MAX_NEXT_ACTION_LENGTH, QUESTION_STATE_LABELS,
   type Item, type JournalEntry, type Project, type RevisionEntry, type SearchResult,
 } from '../../shared/types';
 
@@ -23,7 +23,7 @@ const snapshotOf = (i: Item): Snapshot => ({ title: i.title, body: i.body, tags:
  * One guarded item edit. The previous state is written to revisions, and every
  * dependent statement runs only if the guarded update won.
  */
-function planItemEdit(c: Ctx, current: Item, change: Partial<Snapshot> & { link?: Item['link'] }): WritePlan {
+function planItemEdit(c: Ctx, current: Item, change: Partial<Snapshot> & { link?: Item['link']; artRole?: Item['artRole'] }): WritePlan {
   const db = c.env.DB;
   const t = now();
   const rev = current.revision;
@@ -33,6 +33,7 @@ function planItemEdit(c: Ctx, current: Item, change: Partial<Snapshot> & { link?
     body: change.body ?? current.body,
     approval: change.approval === undefined ? current.approval : change.approval,
     decidedBy: change.decidedBy === undefined ? current.decidedBy : change.decidedBy,
+    artRole: change.artRole === undefined ? current.artRole ?? null : change.artRole,
     tags: change.tags ?? current.tags,
     link: change.link === undefined ? current.link : change.link,
     updatedAt: t, revision: rev + 1,
@@ -41,8 +42,8 @@ function planItemEdit(c: Ctx, current: Item, change: Partial<Snapshot> & { link?
   const condArgs = [c.ws, current.id, next.revision, t];
   const statements: D1PreparedStatement[] = [
     db.prepare(
-      'UPDATE items SET title = ?, body = ?, approval_state = ?, decided_by = ?, updated_at = ?, revision = ? WHERE workspace_id = ? AND id = ? AND revision = ?',
-    ).bind(next.title, next.body, next.approval, next.decidedBy, t, next.revision, c.ws, current.id, rev),
+      'UPDATE items SET title = ?, body = ?, approval_state = ?, decided_by = ?, art_role = ?, updated_at = ?, revision = ? WHERE workspace_id = ? AND id = ? AND revision = ?',
+    ).bind(next.title, next.body, next.approval, next.decidedBy, next.artRole, t, next.revision, c.ws, current.id, rev),
     db.prepare(
       `INSERT INTO revisions (workspace_id, id, entity_type, entity_id, entity_revision, snapshot, author_id, created_at)
        SELECT ?, ?, 'item', ?, ?, ?, ?, ? WHERE ${cond}`,
@@ -82,12 +83,18 @@ on('PATCH', '/items/:id', (c) => write(c, 'item.update', async () => {
     if (!check.ok) throw badRequest(check.reason);
     link = { url: check.url, host: check.host, provider: check.provider, private: typeof c.body.private === 'boolean' ? c.body.private : !!current.link?.private };
   }
+  let artRole: Item['artRole'] | undefined;
+  if (c.body.artRole !== undefined) {
+    artRole = c.body.artRole === null ? null : oneOf(c.body, 'artRole', ART_ROLES) ?? null;
+    if (artRole && (current.kind !== 'artwork' || !current.projectId)) throw badRequest('Only artwork in a project can be kept as its logo or cover.');
+  }
   return planItemEdit(c, current, {
     title: str(c.body, 'title', { max: 500 }),
     body: str(c.body, 'body', { max: 20_000, allowEmpty: true }),
     approval: approvalFor(current.kind, c.body.approval),
     decidedBy: current.kind !== 'decision' || c.body.decidedBy === undefined ? undefined
       : str(c.body, 'decidedBy', { max: MAX_NAME_LENGTH, allowEmpty: true }) || null,
+    artRole,
     tags: tagList(c.body),
     link,
   });
@@ -148,8 +155,15 @@ export function noteField(body: Row): string | null {
   return str(body, 'fullNote', { max: MAX_FULL_NOTE_LENGTH, allowEmpty: true, keepSpace: true }) || null;
 }
 
+/** Time spent in minutes: null when left empty, undefined when the page does not send it. */
+export function minutesField(body: Row): number | null | undefined {
+  const d = body.durationMin;
+  if (d !== undefined && d !== null && (typeof d !== 'number' || !Number.isInteger(d) || d < 0 || d > 1440)) throw badRequest('durationMin must be 0 to 1440 minutes, or empty.');
+  return d as number | null | undefined;
+}
+
 /**
- * Ends a session (completed work, next action, blockers, references) or adds a
+ * Logs a session (completed work, next action, time, blockers, references) or adds a
  * free entry. What a session completed becomes the project's last action, and
  * its next action the project's next action, in the same atomic write, so the
  * banner and Resume always show them. A blank field keeps what was there;
@@ -182,10 +196,12 @@ on('POST', '/projects/:id/journal', (c) => write(c, 'journal.create', async () =
   const zone = dayZone(c.body.zone);
   const latest = kind === 'session' && workDate ? await lastSessionOf(db, c.ws, project.id, zone) : null;
   const older = !!workDate && !!latest && workDate < workDay(latest, zone);
+  const given = minutesField(c.body);
+  if (kind === 'entry' && given) throw badRequest('Only a session has a length.');
+  // Pages from before 0.1.9 run a timer and send no time. Any newer page says how long it was, and the timer is done with.
   const timed = kind === 'session' && !!project.sessionStartedAt && !older
     && !(workDate && workDate < localDateOf(new Date(project.sessionStartedAt), zone));
-  // A timed session (started with Start session) records its length; at most a day.
-  const durationMin = timed
+  const durationMin = given !== undefined ? given : timed
     ? Math.min(1440, Math.max(0, Math.round((Date.parse(t) - Date.parse(project.sessionStartedAt!)) / 60_000)))
     : null;
   const entry: JournalEntry = {
@@ -204,7 +220,7 @@ on('POST', '/projects/:id/journal', (c) => write(c, 'journal.create', async () =
        WHERE workspace_id = ? AND id = ?`,
     ).bind(entryBody || null, planned.nextAction, finished,
       // An app that has not updated yet sends the action without its steps: keep them while the action is the same.
-      c.body.nextSteps === undefined ? 1 : 0, planned.nextAction, planned.nextAction, planned.nextSteps, finished, timed ? 1 : 0, t, c.ws, project.id));
+      c.body.nextSteps === undefined ? 1 : 0, planned.nextAction, planned.nextAction, planned.nextSteps, finished, timed || given !== undefined ? 1 : 0, t, c.ws, project.id));
   }
   return { statements, status: 201, body: entry };
 }), JOURNAL_BODY);
@@ -235,13 +251,9 @@ on('PATCH', '/journal/:id', (c) => write(c, 'journal.update', async () => {
   const nextAction = (pick('nextAction', MAX_NEXT_ACTION_LENGTH) ?? current.nextAction ?? '') || null;
   const blockers = (pick('blockers', 5000) ?? current.blockers ?? '') || null;
   const refs = (pick('refs', 5000) ?? current.refs ?? '') || null;
-  let durationMin = current.durationMin;
-  if (c.body.durationMin !== undefined) {
-    const d = c.body.durationMin;
-    if (d !== null && (typeof d !== 'number' || !Number.isInteger(d) || d < 0 || d > 1440)) throw badRequest('durationMin must be 0 to 1440 minutes, or empty.');
-    if (current.kind !== 'session' && d !== null) throw badRequest('Only a session has a length.');
-    durationMin = d as number | null;
-  }
+  const given = minutesField(c.body);
+  if (current.kind !== 'session' && given) throw badRequest('Only a session has a length.');
+  const durationMin = given === undefined ? current.durationMin : given;
   const workDate = c.body.workDate === undefined ? current.workDate : workDateField(c.body) ?? null;
   if (current.kind !== 'session' && workDate) throw badRequest('Only a session has a work date.');
   const aiName = (pick('aiName', MAX_NAME_LENGTH) ?? current.aiName ?? '') || null;
@@ -325,7 +337,7 @@ on('GET', '/search', async (c) => {
       type: 'project', id: p.id, projectId: p.id, title: p.name, snippet: projectSnippet(p, q),
     })),
     ...(items!.results as Row[]).map(toItem).map((i): SearchResult => ({
-      type: i.kind, id: i.id, projectId: i.projectId, title: i.title,
+      type: i.kind, id: i.id, projectId: i.projectId, title: i.title, ...(i.artRole ? { artRole: i.artRole } : {}),
       snippet: i.tags.some((t) => t.toLowerCase() === tag.toLowerCase()) && !i.body.toLowerCase().includes(q.toLowerCase())
         ? i.tags.map((t) => '#' + t).join(' ') : snippet(i.body, q),
     })),

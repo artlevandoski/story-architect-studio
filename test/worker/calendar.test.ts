@@ -187,7 +187,20 @@ describe('reminders', () => {
 });
 
 describe('work sessions', () => {
-  it('times a session from Start session to End session', async () => {
+  it('saves the time spent, and drops a timer an older page left running', async () => {
+    const a = await client('tester-a');
+    const p = await project(a, 'Day Shift');
+    const log = (more: object) => a.send('POST', `/projects/${p.id}/journal`, { id: uid(), kind: 'session', body: 'Worked', ...more });
+    await a.send('POST', `/projects/${p.id}/session`, { action: 'start' });
+    expect((await log({ durationMin: 95 })).body.durationMin).toBe(95);
+    expect((await a.get(`/projects/${p.id}`)).body.project.sessionStartedAt).toBeNull();
+    await a.send('POST', `/projects/${p.id}/session`, { action: 'start' });
+    expect((await log({ durationMin: null })).body.durationMin).toBeNull();
+    for (const durationMin of [-1, 1441, 1.5, '20']) expect((await log({ durationMin })).status).toBe(400);
+    expect((await log({ kind: 'entry', durationMin: 5 })).status).toBe(400);
+  });
+
+  it('still times a session for a page that has not updated yet', async () => {
     const a = await client('tester-a');
     const p = await project(a, 'Night Shift');
     const started = await a.send('POST', `/projects/${p.id}/session`, { action: 'start' });

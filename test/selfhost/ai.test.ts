@@ -189,14 +189,15 @@ describe('AI connections', () => {
     await t.enable();
     const [a, b] = [await t.project('Harbor Lights'), await t.project('Night Market')];
     const key = await t.key('Claude Code');
-    // Started in the studio: the AI finds the only one, and asks when there are two.
+    // A page from before 0.1.9 may still have a timer running. Without a project the AI is told to ask, whatever runs.
     await t.owner.send('POST', `/projects/${a}/session`, { action: 'start' });
-    const sa = await t.tool(key, 'start_session');
-    // A second conversation without a project is asked, not put on the first one's project.
-    expect(await t.tool(key, 'start_session')).toMatchObject({ error: true, text: expect.stringContaining('ask the owner') });
+    const asked = await t.tool(key, 'start_session');
+    expect(asked).toMatchObject({ error: true, text: expect.stringContaining('ask the owner') });
+    expect(asked.text).toContain('Harbor Lights');
+    expect(await t.owner.get('/ai-sessions')).toEqual([]);
+    const sa = await t.tool(key, 'start_session', { project: a });
     expect(sa.data).toMatchObject({ studio_id: a, resumed: false });
     await t.owner.send('POST', `/projects/${b}/session`, { action: 'start' });
-    expect(await t.tool(key, 'start_session')).toMatchObject({ error: true, text: expect.stringContaining('Started in the studio:\n- ') });
     const sb = await t.tool(key, 'start_session', { project: b });
     expect((await t.tool(key, 'start_session', { project: a })).data).toMatchObject({ session_id: sa.data.session_id, resumed: true });
     expect(await t.owner.get('/ai-sessions')).toHaveLength(2);
@@ -217,8 +218,8 @@ describe('AI connections', () => {
     // Adding it from the review ends the timed session; Undo brings both back.
     const waiting = await t.owner.get(`/ai-sessions/${sa.data.session_id}`);
     const check = (await t.owner.send('POST', `/projects/${a}/notes/check`, { note: waiting.note })).body;
-    const save = () => t.owner.send('POST', `/projects/${a}/notes`, {
-      id: entry, aiSessionId: waiting.id, version: check.version, kind: 'session', workDate: '2026-12-23', body: '- Built the dock', aiName: 'Claude', note: waiting.note, tasks: [], questions: [], decisions: [], ideas: [], finished: [] });
+    const save = (time = {}) => t.owner.send('POST', `/projects/${a}/notes`, {
+      ...time, id: entry, aiSessionId: waiting.id, version: check.version, kind: 'session', workDate: '2026-12-23', body: '- Built the dock', aiName: 'Claude', note: waiting.note, tasks: [], questions: [], decisions: [], ideas: [], finished: [] });
     const entry = crypto.randomUUID();
     const saved = await save();
     expect(saved.status).toBe(201);
@@ -230,6 +231,15 @@ describe('AI connections', () => {
     now = await t.owner.get(`/projects/${a}`);
     expect(now.project.sessionStartedAt).toBe(before.project.sessionStartedAt);
     expect((await t.owner.get('/ai-sessions'))[0].status).toBe('waiting');
+
+    // The review sends the time as corrected there, or none.
+    for (const durationMin of [45, null]) {
+      const again = await save({ id: entry, durationMin });
+      expect(again.status).toBe(201);
+      expect((await t.owner.get(`/projects/${a}`)).journal[0].durationMin).toBe(durationMin);
+      expect((await t.owner.send('POST', `/projects/${a}/notes/undo`, again.body)).status).toBe(200);
+    }
+    expect((await save({ durationMin: 1441 })).status).toBe(400);
 
     expect((await t.owner.send('POST', `/ai-sessions/${waiting.id}/discard`, {})).body.status).toBe('discarded');
     expect((await t.owner.send('POST', `/ai-sessions/${waiting.id}/discard`, { undo: true })).body.status).toBe('waiting');

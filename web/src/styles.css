@@ -287,6 +287,10 @@ h4 { font-size: 14px; margin: 6px 0 2px; }
 .versions { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .versions li { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; align-items: center; }
 .versions .asset-img { aspect-ratio: 1.4; }
+/* A whole logo, not its middle. In the edit form the buttons go below, so titles keep their room. */
+.uploaded-images .asset-img { object-fit: contain; }
+.versions.uploaded-images li { grid-template-columns: 96px 1fr; }
+.uploaded-images li > :last-child { grid-column: 1 / -1; }
 .timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 
 .ai-grid { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 18px; align-items: start; margin-top: 12px; }
@@ -393,9 +397,6 @@ fieldset.repeat legend, fieldset.reminders legend { padding: 0 6px; font-weight:
 .reminder-tray p { margin: 2px 0 6px; }
 
 /* Work sessions */
-.session-live { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #183a35; color: var(--mint); font-weight: 600; font-size: 14px; }
-.session-elapsed { margin: 0; }
-.session-elapsed svg { vertical-align: -3px; margin-right: 4px; }
 
 /* Sync status, outbox and device choice */
 .sync-status { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; background: transparent; }
@@ -475,7 +476,7 @@ dialog::backdrop { background: #020613c4; }
   .capture-page .capture-actions { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); background: var(--canvas); padding: 8px 0; }
   .list-table th:nth-child(4), .list-table td:nth-child(4) { display: none; }
   .search-box { flex: 1 1 auto; }
-  .versions li { grid-template-columns: 72px 1fr; }
+  .versions.uploaded-images li, .versions li { grid-template-columns: 72px 1fr; }
   .versions li > :last-child { grid-column: 1 / -1; justify-self: start; }
   .handoff { min-height: 300px; }
 }
@@ -514,8 +515,7 @@ a.backup-file:hover strong { text-decoration: underline; }
 .ai-sessions li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; }
 .ai-sessions li.waiting { background: var(--panel-2); }
 .ai-sessions li p { flex: 1; min-width: 200px; margin: 0; overflow-wrap: anywhere; }
-.ai-sessions .btn, .ai-say .btn { min-height: var(--touch); }
-.ai-say { margin: 12px 0; }
+.ai-sessions .btn { min-height: var(--touch); }
 
 /* Studio health */
 .health-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
@@ -550,9 +550,8 @@ a.backup-file:hover strong { text-decoration: underline; }
 .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
 .file-btn[aria-disabled="true"] { opacity: .6; cursor: default; }
 
-/* Journal entry actions and Cancel session */
+/* Journal entry actions */
 .journal-actions { margin-top: 8px; flex-wrap: wrap; }
-.session-cancel { display: grid; gap: 6px; justify-items: start; padding-top: 10px; border-top: 1px solid var(--line); }
 
 /* Ideas: one compact line each */
 .idea-list:has(.idea-line) { gap: 6px; }
@@ -638,7 +637,7 @@ a.backup-file:hover strong { text-decoration: underline; }
 @media (max-width: 1100px) { .overview-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .next-card { padding: 18px; } .next-card .btn { flex: 1 1 auto; } }
 
-/* Add AI note */
+/* Paste an AI note */
 dialog.wide { width: min(760px, 94vw); }
 .step-heading { margin: 0; }
 .step-heading:focus { outline: none; }
@@ -661,3 +660,11 @@ dialog.wide { width: min(760px, 94vw); }
 .note-entry-line textarea { flex: 1; min-width: 0; min-height: 44px; }
 .note-entry-line select { flex: 0 0 auto; width: auto; }
 .note-problems { margin: 0; padding-left: 20px; }
+
+/* Log work */
+.stack > .log-choice { align-self: start; justify-self: start; }
+.log-choice button { min-height: var(--touch); }
+fieldset.field.time-spent { flex-direction: column; gap: 5px; border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.time-spent legend { padding: 0; margin-bottom: 6px; }
+.time-part { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; }
+fieldset.field.time-spent .time-part input { width: 76px; }

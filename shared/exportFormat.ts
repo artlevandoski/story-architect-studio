@@ -34,6 +34,8 @@ export interface ExportItem {
   createdAt: string; updatedAt: string;
   /** Added in version 2; absent from older exports. */
   decidedBy?: string | null;
+  /** Added in schema 16; absent from older exports. An older studio lists the picture as ordinary artwork, so the version stays. */
+  artRole?: string | null;
 }
 export interface ExportPin { id: string; projectId: string; itemId: string; position: number }
 export interface ExportTask {
@@ -102,7 +104,7 @@ export interface ExportData {
   assets: ExportAsset[];
 }
 
-export const EXPORT_SCHEMA = 15;
+export const EXPORT_SCHEMA = 16;
 
 export function exportCounts(d: Pick<ExportData, 'projects' | 'items' | 'tasks' | 'events' | 'journal' | 'questions' | 'aiNotes' | 'aiProposals' | 'assets'>) {
   return {
@@ -192,6 +194,7 @@ export function markdownFiles(d: ExportData, paths = plannedPaths(d)): { path: s
       for (const i of list) {
         out.push(`### ${line(i.title)}`, '');
         if (i.approval) out.push(`Status: ${i.approval}${i.decidedBy ? `, by ${line(i.decidedBy)}` : ''}`, '');
+        if (i.artRole) out.push(`Uploaded as: ${i.artRole}`, '');
         if (i.link) out.push(`<${i.link.url}>${i.link.private ? ' (private)' : ''}`, '');
         for (const a of assetsBy.get(i.id) ?? []) {
           const rel = paths.asset.get(a.id)?.slice(folder.length + 1);

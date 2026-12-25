@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiFailure } from './api';
 import { useStudio } from './data';
 import { newId } from '../../shared/ids';
-import { IMAGE_TYPES, MAX_ORIGINAL_BYTES, MAX_THUMB_BYTES, type Item } from '../../shared/types';
+import { IMAGE_TYPES, MAX_ORIGINAL_BYTES, MAX_THUMB_BYTES, type ArtRole, type Item } from '../../shared/types';
 
 // Artwork on the device: validate, measure, make a thumbnail, hash, then upload
 // through the authorized API. Originals are never altered.
@@ -70,6 +70,8 @@ type Upload = { original: string; thumb: string };
 export interface NewArtwork {
   id?: string; projectId: string | null; title: string; caption?: string; label?: 'concept' | 'approved';
   tags?: string[]; pin?: boolean; cover?: boolean; logo?: boolean;
+  /** Uploaded as the logo or cover itself: kept out of the Artwork tab. */
+  role?: ArtRole;
 }
 
 /**
@@ -93,7 +95,7 @@ export class ArtworkUpload {
       this.body = {
         id: this.itemId, assetId: newId(), projectId: art.projectId, title: art.title, caption: art.caption ?? '',
         label: art.label ?? 'concept', tags: art.tags ?? [], pinId: art.pin ? newId() : undefined, cover: art.cover === true,
-        logo: art.logo === true,
+        logo: art.logo === true, artRole: art.role,
         ...declaration(prepared),
       };
     } else {

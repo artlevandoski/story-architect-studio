@@ -241,6 +241,10 @@ export const TAB_FOR_KIND: Record<Item['kind'], string> = {
   artwork: 'Artwork', note: 'Notes', link: 'Links', decision: 'Decisions', idea: 'Ideas', task: 'Tasks',
 };
 
+/** Where an item is found in its project. Pictures uploaded as a logo or cover are in Edit project. */
+export const itemPlace = (projectId: string, item: Pick<Item, 'kind' | 'artRole'>): string =>
+  `/projects/${projectId}?${item.artRole ? 'edit=images' : `tab=${TAB_FOR_KIND[item.kind]}`}`;
+
 export function useItemDialogs(opts: { onShowTab?: (item: Item) => void } = {}) {
   const [editing, setEditing] = useState<Item | null>(null);
   const [history, setHistory] = useState<Item | null>(null);
@@ -249,7 +253,7 @@ export function useItemDialogs(opts: { onShowTab?: (item: Item) => void } = {}) 
     <>
       <Dialog open={!!viewing} title={viewing?.title ?? ''} onClose={() => setViewing(null)}>
         {viewing && (
-          <ItemViewer item={viewing} tabName={TAB_FOR_KIND[viewing.kind]}
+          <ItemViewer item={viewing} tabName={viewing.artRole ? 'Edit project' : TAB_FOR_KIND[viewing.kind]}
             onEdit={() => { setEditing(viewing); setViewing(null); }}
             onShowTab={opts.onShowTab ? () => { const v = viewing; setViewing(null); opts.onShowTab!(v); } : undefined} />
         )}

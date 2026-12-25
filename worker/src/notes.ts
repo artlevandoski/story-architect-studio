@@ -7,7 +7,7 @@ import {
 } from './api';
 import { onlyIf } from './mutations';
 import { waitingSession } from './aiSessions';
-import { JOURNAL_BODY, noteField } from './studio';
+import { JOURNAL_BODY, minutesField, noteField } from './studio';
 import { ID_RE, newId } from '../../shared/ids';
 import { workDay } from '../../shared/journal';
 import {
@@ -92,6 +92,8 @@ on('POST', '/projects/:id/notes', (c) => write(c, 'note.add', async () => {
   const commit = (session && str(c.body, 'commit', { max: MAX_COMMIT_LENGTH, allowEmpty: true })) || null;
   const journalNext = (session && str(c.body, 'journalNext', { max: MAX_NEXT_ACTION_LENGTH, allowEmpty: true })) || null;
 
+  const given = minutesField(c.body);
+  if (!session && given) throw badRequest('Only a session has a length.');
   const again = await duplicateOf(db, c.ws, project.id, note, body, workDate);
   if (again) throw new HttpError(409, 'duplicate_note', 'This note was already added.', again);
 
@@ -105,7 +107,7 @@ on('POST', '/projects/:id/notes', (c) => write(c, 'note.add', async () => {
   const statements = [db.prepare(
     `INSERT INTO journal_entries (workspace_id, id, project_id, author_id, kind, body, next_action, duration_min, work_date, ai_name, commit_ref, full_note, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(c.ws, entryId, project.id, c.userId, session ? 'session' : 'entry', body, journalNext, session && from ? from.minutes : null, workDate, aiName, commit, fullNote, t, t)];
+  ).bind(c.ws, entryId, project.id, c.userId, session ? 'session' : 'entry', body, journalNext, given !== undefined ? given : session && from ? from.minutes : null, workDate, aiName, commit, fullNote, t, t)];
   const saved: NoteSaved = { entryId, projectRevision: null, tasks: [], questions: [], items: [], finished: [] };
   if (aiSessionId) {
     saved.aiSessionId = aiSessionId;

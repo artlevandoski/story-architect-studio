@@ -22,7 +22,7 @@ describe('studio health', () => {
     await env.DB.prepare("UPDATE trash SET purge_after = '2000-01-01T00:00:00.000Z' WHERE workspace_id = ? AND entity_id = ?").bind(a.ws, idea.id).run();
 
     const first = (await a.send('POST', '/health/check', {})).body as HealthReport;
-    expect(first.lastCheck).toMatchObject({ trigger: 'manual', ok: true, brokenLinks: 0, stuckUploads: 0, schema: '0015_ai_proposals.sql' });
+    expect(first.lastCheck).toMatchObject({ trigger: 'manual', ok: true, brokenLinks: 0, stuckUploads: 0, schema: '0016_art_role.sql' });
     expect(first.lastCheck!.trashPurged).toBeGreaterThanOrEqual(1);
     expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM items WHERE workspace_id = ? AND id = ?').bind(a.ws, idea.id).first<{ n: number }>())!.n).toBe(0);
 

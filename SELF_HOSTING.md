@@ -140,7 +140,7 @@ To go back to an older version after a database update, restore the matching `be
 
 This works with a note from any AI, and the studio never contacts one. The note needs a "Studio summary" block; without it, you can keep the text as a plain journal entry.
 
-1. Open the project and press **Add AI note**.
+1. Open the project, press **Log work** and choose **Paste an AI note**.
 2. Paste the note, or choose or drop a .md or .txt file. Press **Review note**.
 3. Check the changes. Untick or edit anything you do not want, then press **Add to** your project.
 4. If something looks wrong, press **Undo** before you close the window.
@@ -175,7 +175,7 @@ The Claude app connects from the internet, not from your own computer. Your stud
 
 If you use Claude Code with the same Claude account, the connector can appear there too, so you may not need a separate key.
 
-ChatGPT and Gemini have not been tried yet. With those, use **Copy update for AI** and **Add AI note**.
+ChatGPT and Gemini have not been tried yet. With those, use **Brief an AI**, then **Log work → Paste an AI note**.
 
 [USER_GUIDE.md](USER_GUIDE.md#working-with-an-ai) explains how to work with a connected AI.
 

@@ -3,7 +3,6 @@ import { QUEUED, useResource, useStudio, useWrite } from './data';
 import { deviceZone } from './api';
 import { captureDraft, deviceProfile, markUnsaved } from './device';
 import { newId } from '../../shared/ids';
-import { addDays, localDateOf } from '../../shared/dates';
 import { workDay } from '../../shared/journal';
 import { looksLikeLink } from '../../shared/links';
 import { TEMPLATES } from '../../shared/templates';
@@ -13,12 +12,13 @@ import {
   PRIORITIES, PROJECT_STATES, PROJECT_STATE_LABELS, PROJECT_TYPES, TASK_TYPES, TASK_TYPE_LABELS,
   type CalendarEvent, type Item, type JournalEntry, type Project, type Task,
 } from '../../shared/types';
-import { Icon, SaveError, formatDate } from './ui';
+import { SaveError, formatDate } from './ui';
 import { RepeatFields } from './calendarForms';
 import { ArtworkUpload, checkImageFile, prepareImage, uploadErrorText, type PreparedImage } from './media';
 import { parseTags } from './items';
 import { TrashButton } from './trash';
 import { NameField, NextActionFields, nextFields } from './projectForms';
+import { TimeSpent, useTimeSpent } from './timeSpent';
 
 const NEW_TYPE = '__new';
 
@@ -77,10 +77,10 @@ export function ProjectForm({ onDone }: { onDone: (p: Project) => void }) {
       // The project exists already; the cover follows in the background.
       try {
         const prepared = await prepareImage(cover);
-        await new ArtworkUpload(ws, prepared, { art: { projectId: p.id, title: 'Cover', cover: true, pin: true } }).run();
+        await new ArtworkUpload(ws, prepared, { art: { projectId: p.id, title: `${p.name} cover`, label: 'approved', cover: true, role: 'cover' } }).run();
         invalidate();
       } catch (err) {
-        toast(`Cover not uploaded: ${uploadErrorText(err)} Add it from the Artwork tab.`);
+        toast(`Cover not uploaded: ${uploadErrorText(err)} Add it in Edit project.`);
       }
     }
   };
@@ -423,7 +423,6 @@ export function EntryForm({ kind, projectId, onDone }: { kind: 'note' | 'decisio
   );
 }
 
-/** End a work session: what got done, the next action, blockers and references. */
 /** "1 h 5 min" from minutes. */
 export function formatMinutes(min: number): string {
   if (min < 60) return `${min} min`;
@@ -442,9 +441,9 @@ export function useElapsed(since: string | null): number | null {
   return since ? Math.max(0, Math.round((now - Date.parse(since)) / 60_000)) : null;
 }
 
+/** Work logged by hand: what got done, the next action, the time, blockers and references. */
 export function SessionForm({ project, lastSession, onDone }: { project: Project; lastSession: JournalEntry | null; onDone: (j: JournalEntry | null) => void }) {
   const w = useWrite();
-  const elapsed = useElapsed(project.sessionStartedAt);
   const [id] = useState(newId);
   const [body, setBody] = useState('');
   const [prefilled] = useState(() => nextFields(project));
@@ -455,13 +454,12 @@ export function SessionForm({ project, lastSession, onDone }: { project: Project
   const [blockers, setBlockers] = useState('');
   const [refs, setRefs] = useState('');
   const [clear, setClear] = useState(false);
-  const cancel = useWrite();
-  const { toast, today } = useStudio();
+  const time = useTimeSpent(null);
+  const { today } = useStudio();
   const [workDate, setWorkDate] = useState(today);
-  // The same rules as the studio's: older work only joins the journal, and the timer belongs to later work.
+  // The same rule as the studio's: older work only joins the journal.
   const lastDay = lastSession && workDay(lastSession);
   const older = !!workDate && !!lastDay && workDate < lastDay;
-  const timed = elapsed !== null && !older && !(workDate && workDate < localDateOf(new Date(project.sessionStartedAt!)));
   // The project's current next action was filled in for the latest session; it does not belong to an older one.
   const untouched = plan.action.trim() === prefilled.action && plan.steps.trim() === prefilled.steps;
   const next = older && untouched ? { action: '', steps: '' } : plan;
@@ -473,27 +471,21 @@ export function SessionForm({ project, lastSession, onDone }: { project: Project
     if (done && untouched) setPlan({ action: '', steps: '' });
     if (!done && !plan.action.trim() && !plan.steps.trim()) setPlan(prefilled);
   };
-  const cancelSession = async () => {
-    if (await cancel.run('POST', `/projects/${project.id}/session`, { action: 'cancel' })) {
-      toast('Session cancelled. Nothing was saved to the journal.');
-      onDone(null);
-    }
-  };
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (time.bad) return;
     const r = await w.runQueued<JournalEntry>('POST', `/projects/${project.id}/journal`, {
-      id, kind: 'session', body, blockers, refs, workDate: workDate || null, zone: deviceZone(),
+      id, kind: 'session', body, blockers, refs, workDate: workDate || null, zone: deviceZone(), durationMin: time.minutes,
       // Older text that was not edited here is sent back as it was saved.
       ...(untouched && !older ? { nextAction: project.nextAction, nextSteps: project.nextSteps } : { nextAction: next.action, nextSteps: next.steps }),
       ...(aiName.trim() ? { aiName } : {}), ...(commit.trim() ? { commit } : {}), ...(fullNote.trim() ? { fullNote } : {}),
       ...(clear && !older ? { finishedNextAction: project.nextAction } : {}),
     },
-      `End session: ${project.name}`);
+      `Log work: ${project.name}`);
     if (r) onDone(r === QUEUED ? null : r);
   };
   return (
     <form className="stack" onSubmit={submit}>
-      {elapsed !== null && <p className="session-elapsed"><Icon name="clock" size={16} /> Session time: <strong>{formatMinutes(elapsed)}</strong>{timed ? ', recorded when you end the session.' : '. The timer keeps running: this work is from an earlier day.'}</p>}
       <label className="field">Work date
         <input type="date" value={workDate} max={today} onChange={(e) => setWorkDate(e.target.value)} required aria-describedby="session-date-help" />
         <span id="session-date-help" className="muted small" role="status">{older
@@ -509,6 +501,7 @@ export function SessionForm({ project, lastSession, onDone }: { project: Project
       {project.nextAction && !older && (
         <label className="check"><input type="checkbox" checked={clear} onChange={(e) => finish(e.target.checked)} /> This is done, clear it</label>
       )}
+      <TimeSpent time={time} help="A good guess is fine." />
       <label className="field">Blockers <span className="muted">(optional)</span><textarea value={blockers} onChange={(e) => setBlockers(e.target.value)} rows={2} maxLength={5000} /></label>
       <label className="field">References <span className="muted">(optional)</span><textarea value={refs} onChange={(e) => setRefs(e.target.value)} rows={2} maxLength={5000} placeholder="Files, links or notes you used" /></label>
       <details className="ai-details">
@@ -525,19 +518,10 @@ export function SessionForm({ project, lastSession, onDone }: { project: Project
         </div>
       </details>
       <SaveError error={w.error} onRetry={submit} />
-      <button className="btn primary" disabled={w.pending || stepsAlone || noteTooLong || (!body.trim() && !next.action.trim())}>{w.pending ? 'Saving…' : older ? 'Add to journal' : 'End session'}</button>
-      {elapsed !== null && (
-        <div className="session-cancel">
-          <button type="button" className="btn" onClick={() => void cancelSession()} disabled={cancel.pending || w.pending}>Cancel session instead</button>
-          <span className="muted small">Started by mistake? This stops the timer and saves nothing.</span>
-          <SaveError error={cancel.error} />
-        </div>
-      )}
+      <button className="btn primary" disabled={w.pending || stepsAlone || noteTooLong || time.bad || (!body.trim() && !next.action.trim())}>{w.pending ? 'Saving…' : older ? 'Add to journal' : 'Log work'}</button>
     </form>
   );
 }
-
-const minutesText = (m: number | null) => (m === null ? '' : String(m));
 
 /** Edits a journal entry. A session's length can be corrected too; the project's next action is not changed. */
 export function JournalEditForm({ entry, onDone }: { entry: JournalEntry; onDone: () => void }) {
@@ -550,17 +534,16 @@ export function JournalEditForm({ entry, onDone }: { entry: JournalEntry; onDone
   const [refs, setRefs] = useState(entry.refs ?? '');
   const [aiName, setAiName] = useState(entry.aiName ?? '');
   const [commit, setCommit] = useState(entry.commit ?? '');
-  const [minutes, setMinutes] = useState(minutesText(entry.durationMin));
+  const time = useTimeSpent(entry.durationMin);
   const savedDay = workDay(entry);
   const [workDate, setWorkDate] = useState(savedDay);
-  const badMinutes = minutes.trim() !== '' && !/^\d{1,4}$/.test(minutes.trim()) || Number(minutes) > 1440;
   const empty = session ? !body.trim() && !nextAction.trim() : !body.trim();
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (badMinutes || empty) return;
+    if (time.bad || empty) return;
     const r = await w.run('PATCH', `/journal/${entry.id}`, {
       body, nextAction, blockers, refs, revision: entry.revision,
-      ...(session ? { aiName, commit, durationMin: minutes.trim() === '' ? null : Number(minutes) } : {}),
+      ...(session ? { aiName, commit, durationMin: time.minutes } : {}),
       ...(session && workDate !== savedDay ? { workDate: workDate || null } : {}),
     });
     if (r) { toast('Journal entry saved'); onDone(); }
@@ -583,20 +566,14 @@ export function JournalEditForm({ entry, onDone }: { entry: JournalEntry; onDone
             <NameField id="journal-ai" label="AI's name (optional)" value={aiName} onChange={setAiName} me={false} />
             <label className="field">Commit (optional)<input value={commit} onChange={(e) => setCommit(e.target.value)} maxLength={MAX_COMMIT_LENGTH} /></label>
           </div>
-          <label className="field">Length in minutes <span className="muted">(optional)</span>
-            <input value={minutes} onChange={(e) => setMinutes(e.target.value)} inputMode="numeric" maxLength={4}
-              aria-invalid={badMinutes} aria-describedby="journal-minutes-help" />
-            <span id="journal-minutes-help" className={badMinutes ? 'save-error small' : 'muted small'}>
-              {badMinutes ? 'Use a whole number from 0 to 1440, or leave it empty.' : 'Leave empty if the session was not timed.'}
-            </span>
-          </label>
+          <TimeSpent time={time} help="Leave empty if you do not know." />
         </>
       )}
       <label className="field">Blockers <span className="muted">(optional)</span><textarea value={blockers} onChange={(e) => setBlockers(e.target.value)} rows={2} maxLength={5000} /></label>
       <label className="field">References <span className="muted">(optional)</span><textarea value={refs} onChange={(e) => setRefs(e.target.value)} rows={2} maxLength={5000} /></label>
       {w.error?.code === 'conflict' && <p className="save-error" role="alert">This entry changed elsewhere. Close and open it again to see the latest version.</p>}
       {w.error?.code !== 'conflict' && <SaveError error={w.error} onRetry={submit} />}
-      <button className="btn primary" disabled={w.pending || badMinutes || empty}>{w.pending ? 'Saving…' : 'Save'}</button>
+      <button className="btn primary" disabled={w.pending || time.bad || empty}>{w.pending ? 'Saving…' : 'Save'}</button>
     </form>
   );
 }

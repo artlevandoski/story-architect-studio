@@ -49,7 +49,7 @@ on('GET', '/export', async (c) => {
     if (r.kind === 'link' && r.link_private === 1 && !withPrivate) { privateLinksOmitted++; continue; }
     itemList.push({
       id: String(r.id), projectId: s(r.project_id), kind: String(r.kind), title: String(r.title), body: String(r.body ?? ''),
-      approval: s(r.approval_state), decidedBy: s(r.decided_by), sourceItemId: s(r.source_item_id), assetId: s(r.asset_id),
+      approval: s(r.approval_state), decidedBy: s(r.decided_by), artRole: s(r.art_role), sourceItemId: s(r.source_item_id), assetId: s(r.asset_id),
       tags: (list(r.tags_json) as string[]).sort((a, b) => a.localeCompare(b)),
       link: r.link_url ? { url: String(r.link_url), private: r.link_private === 1 } : null,
       createdAt: String(r.created_at), updatedAt: String(r.updated_at),

@@ -1,4 +1,4 @@
-// "Add AI note": paste a note, choose a file or drop one in, check what it would
+// "Paste an AI note" in Log work: paste a note, choose a file or drop one in, check what it would
 // change, then save all of it or nothing. Reading happens on this device; no AI
 // is needed or contacted.
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type DragEvent, type FormEvent, type ReactNode } from 'react';
@@ -6,6 +6,7 @@ import { api, ApiFailure } from './api';
 import { useResource, useStudio, useWrite } from './data';
 import { ErrorRetry, Icon, Loading, SaveError, formatDate } from './ui';
 import { Link } from './router';
+import { TimeSpent, useTimeSpent } from './timeSpent';
 import { newId } from '../../shared/ids';
 import { parseAiNote, possibleSecrets, type AiNote } from '../../shared/aiNote';
 import {
@@ -45,17 +46,22 @@ function StepHeading({ children }: { children: ReactNode }) {
 
 type Step = { name: 'paste' } | { name: 'review' } | { name: 'saved'; project: Project; saved: NoteSaved; what: string[] };
 
-export function AddNote({ project, onDone }: { project: Project; onDone: () => void }) {
+export function AddNote({ project, shown, onChecking, onDone }: { project: Project; shown: boolean; onChecking: (v: boolean) => void; onDone: () => void }) {
   const [text, setText] = useState('');
   const [step, setStep] = useState<Step>({ name: 'paste' });
+  useEffect(() => onChecking(step.name !== 'paste'), [step.name, onChecking]);
   if (step.name === 'saved') {
     return <Saved here={project} {...step} onUndone={() => setStep({ name: 'paste' })} onDone={onDone} />;
   }
   if (step.name === 'review') {
     return <Review text={text} here={project} onBack={() => setStep({ name: 'paste' })} onSaved={(p, saved, what) => setStep({ name: 'saved', project: p, saved, what })} />;
   }
-  return <Paste text={text} onText={setText} onNext={() => setStep({ name: 'review' })} />;
+  return <Paste shown={shown} text={text} onText={setText} onNext={() => setStep({ name: 'review' })} />;
 }
+
+/** From the start of a connected AI's session to its note, at most a day. The studio counts the same way. */
+const sessionMinutes = (s: AiSession): number | null => (s.startedAt && s.sentAt
+  ? Math.min(1440, Math.max(0, Math.round((Date.parse(s.sentAt) - Date.parse(s.startedAt)) / 60_000))) : null);
 
 /** A note a connected AI sent: straight to the review, and Undo puts it back in line. */
 export function IncomingNote({ session, project, onDone }: { session: AiSession; project: Project; onDone: () => void }) {
@@ -75,20 +81,20 @@ export function IncomingNote({ session, project, onDone }: { session: AiSession;
   if (!loaded.data.note) return <p>This note is no longer kept here.</p>;
   return (
     <>
-      <Review text={loaded.data.note} here={project} aiSessionId={session.id} onSaved={(p, saved, what) => setStep({ name: 'saved', project: p, saved, what })}
+      <Review text={loaded.data.note} here={project} aiSessionId={session.id} minutes={sessionMinutes(session)} onSaved={(p, saved, what) => setStep({ name: 'saved', project: p, saved, what })}
         other={<button type="button" className="btn" onClick={() => void setAside()} disabled={w.pending}>Set aside without adding</button>} />
       <SaveError error={w.error} onRetry={setAside} />
     </>
   );
 }
 
-function Paste({ text, onText, onNext }: { text: string; onText: (t: string) => void; onNext: () => void }) {
+function Paste({ shown, text, onText, onNext }: { shown: boolean; text: string; onText: (t: string) => void; onNext: () => void }) {
   const [file, setFile] = useState('');
   const [problem, setProblem] = useState('');
   const [over, setOver] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (shown) field.current?.focus(); }, [shown]);
   useEffect(() => {
-    field.current?.focus();
     // A file dropped beside the box must not make the browser leave the studio.
     const stop = (e: Event) => e.preventDefault();
     addEventListener('dragover', stop);
@@ -135,9 +141,9 @@ function Paste({ text, onText, onNext }: { text: string; onText: (t: string) => 
   );
 }
 
-function Review({ text, here, onBack, other, aiSessionId, onSaved }: {
+function Review({ text, here, onBack, other, aiSessionId, minutes = null, onSaved }: {
   /** What to offer besides adding: going back to a pasted text, or something else for one that was sent. */
-  text: string; here: Project; onBack?: () => void; other?: ReactNode; aiSessionId?: string; onSaved: (p: Project, s: NoteSaved, what: string[]) => void;
+  text: string; here: Project; onBack?: () => void; other?: ReactNode; aiSessionId?: string; minutes?: number | null; onSaved: (p: Project, s: NoteSaved, what: string[]) => void;
 }) {
   const [note] = useState(() => parseAiNote(text));
   const all = useResource<Project[]>(note ? '/projects' : null);
@@ -183,7 +189,7 @@ function Review({ text, here, onBack, other, aiSessionId, onSaved }: {
           </label>
         </div>
       )}
-      {target && <Changes key={target.id} text={text} note={note} target={target} aiSessionId={aiSessionId} onSaved={onSaved} />}
+      {target && <Changes key={target.id} text={text} note={note} target={target} aiSessionId={aiSessionId} minutes={minutes} onSaved={onSaved} />}
       {back}
     </div>
   );
@@ -265,8 +271,8 @@ const standingText = (s: Standing | null) => (s
   ? [['Works', s.works], ['Half done', s.halfDone], ['Broken', s.broken]].map(([k, v]) => `${k}: ${v ? (v.includes('\n') ? '\n' + v : v) : 'nothing listed'}`).join('\n')
     + `\n(${formatDate(s.date, { dateStyle: 'medium' })}${s.by ? `, ${s.by}` : ''})` : '');
 
-function Changes({ text, note, target, aiSessionId, onSaved }: {
-  text: string; note: AiNote; target: Project; aiSessionId?: string; onSaved: (p: Project, s: NoteSaved, what: string[]) => void;
+function Changes({ text, note, target, aiSessionId, minutes, onSaved }: {
+  text: string; note: AiNote; target: Project; aiSessionId?: string; minutes: number | null; onSaved: (p: Project, s: NoteSaved, what: string[]) => void;
 }) {
   // A note from a connection already belongs to a project, so it need not name one.
   const missing = note.missing.filter((m) => !aiSessionId || !['Project', 'Studio ID'].includes(m));
@@ -274,6 +280,7 @@ function Changes({ text, note, target, aiSessionId, onSaved }: {
   const { today, session } = useStudio();
   const future = !!note.workDate && note.workDate > today;
   const [workDate, setWorkDate] = useState(note.workDate && !future ? note.workDate : today);
+  const time = useTimeSpent(minutes);
   const [entries, setEntries] = useState<NewEntry[]>(() => newEntries(note));
   // Only what the owner touched; everything else follows the latest state of the project.
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
@@ -332,6 +339,7 @@ function Changes({ text, note, target, aiSessionId, onSaved }: {
   });
   if (useNext && joinNextAction(changes.next!.action, changes.next!.steps).length > MAX_NEXT_ACTION_LENGTH) problems.push('The next action and its steps are too long. Untick them, or go back and shorten them.');
   if (useStanding && [changes.standing!.works, changes.standing!.halfDone, changes.standing!.broken].some((t) => (t?.length ?? 0) > MAX_STANDING_LENGTH)) problems.push('Where things stand is too long. Untick it, or go back and shorten it.');
+  if (time.bad) problems.push('Correct the time spent, or leave it empty.');
   if (risky && !agreed) problems.push('Confirm the warning about a possible password or key first.');
 
   const save = async (ev?: FormEvent) => {
@@ -340,7 +348,7 @@ function Changes({ text, note, target, aiSessionId, onSaved }: {
     const by = aiName || 'AI';
     const ticked = finished.filter((f) => f.on);
     const r = await w.run<NoteSaved>('POST', `/projects/${project.id}/notes`, {
-      id: idOf('entry'), kind: 'session', note: text, body: done, version: check.version, workDate, aiName, commit, journalNext, ...(aiSessionId ? { aiSessionId } : {}),
+      id: idOf('entry'), kind: 'session', note: text, body: done, version: check.version, workDate, aiName, commit, journalNext, durationMin: time.minutes, ...(aiSessionId ? { aiSessionId } : {}),
       ...(useLast ? { lastAction } : {}),
       ...(useNext ? { nextAction: changes.next!.action, nextSteps: changes.next!.steps } : {}),
       ...(useStanding ? { standing: changes.standing } : {}),
@@ -388,6 +396,7 @@ function Changes({ text, note, target, aiSessionId, onSaved }: {
         </label>
         <div className="field">Done by<p className="note-by">{aiName || 'Not named in the note'}{commit && <><br /><span className="muted small">Commit {commit}</span></>}</p></div>
       </div>
+      <TimeSpent time={time} help={minutes === null ? 'A good guess is fine.' : 'From “Start Studio Session” to “End Studio Session”. Take off any breaks.'} />
       {older && (
         <p className="conflict" role="status">
           <span><strong>This note is older than your latest session</strong> ({formatDate(workDate, { dateStyle: 'medium' })}). It joins the journal, and the next action and where things stand stay as they are. Its tasks and questions start unticked.</span>

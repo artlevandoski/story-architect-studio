@@ -140,7 +140,7 @@ export interface Project {
   /** Banner details: a short description, the GitHub repository and the finished project's web page. */
   description: string | null; githubUrl: string | null; websiteUrl: string | null;
   templateKey: string | null;
-  /** When the current work session started (set by Start session, cleared by End session). */
+  /** When a timer started on a page from before 0.1.9. Nothing shows it any more. */
   sessionStartedAt: string | null;
   /** Latest work on the project: its own changes, its items, journal entries or a session start. Read only. */
   lastUsedAt?: string;
@@ -154,6 +154,10 @@ export const ITEM_KIND_LABELS: Record<ItemKind, string> = {
 
 /** Artwork is labelled concept or approved; decisions are proposed, approved or superseded. */
 export const ARTWORK_LABELS = ['concept', 'approved'] as const;
+/** What a picture was uploaded for. Such artwork is managed in Edit project and left out of the Artwork tab. */
+export const ART_ROLES = ['logo', 'cover'] as const;
+export type ArtRole = (typeof ART_ROLES)[number];
+export const ART_ROLE_LABELS: Record<ArtRole, string> = { logo: 'Logo', cover: 'Cover' };
 export const DECISION_STATES = ['proposed', 'approved', 'superseded'] as const;
 export const APPROVAL_LABELS: Record<string, string> = {
   concept: 'Concept', approved: 'Approved', proposed: 'Proposed', superseded: 'Superseded',
@@ -178,6 +182,8 @@ export interface Item {
   approval: string | null;
   /** Decisions: the person or AI who made it; null when not recorded. */
   decidedBy: string | null;
+  /** Artwork uploaded as a logo or cover. Missing from copies an older version saved on a device. */
+  artRole?: ArtRole | null;
   tags: string[];
   link: LinkInfo | null;
   /** Artwork: the version currently shown. */
@@ -206,6 +212,7 @@ export interface RevisionEntry {
 
 export interface SearchResult {
   type: 'project' | 'journal' | 'question' | ItemKind; id: string; projectId: string | null; title: string; snippet: string;
+  artRole?: ArtRole;
 }
 
 export interface Pin { id: string; projectId: string; itemId: string; position: number; item: Item }

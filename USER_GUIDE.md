@@ -20,7 +20,7 @@ It keeps your projects, tasks, ideas, decisions and artwork in one place. You on
 1. **Create a project.** Go to **Projects → New project**. Give it a name. A template is optional and adds a few starter notes and tasks.
 2. **Say what comes next.** On the project's **Overview**, press **Add next action** and write one small step, starting with a verb: "Write the opening scene".
 3. **Add a few tasks** with **Task**. Give a task a date only if it has one. Dated tasks also appear on the Dashboard and the calendar.
-4. **Give it a face.** Upload a picture in **Artwork**, then press **Use as cover**.
+4. **Give it a face.** Press **Edit project**, then **Upload a cover** or **Upload a logo**. These pictures stay out of the Artwork tab. You can also open a picture in **Artwork** and press **Use as cover**.
 5. **Capture an idea.** Type it into **Capture an idea…** at the top of the screen and press **Save idea**.
 6. **Turn on backups.** See [Automatic backups](SELF_HOSTING.md#automatic-backups).
 
@@ -38,7 +38,7 @@ Start with one or two projects you are working on now. Add the others when you g
 | Text to keep | **Notes** | For long documents, keep the file elsewhere and save a link |
 | A picture | **Artwork** | Upload a new version and the earlier ones stay |
 | A file or page somewhere else | **Links** | Works with any web address |
-| What you did, and when | **Journal** | Ending a session writes this for you |
+| What you did, and when | **Journal** | **Log work** writes this for you |
 | A date with a time | **Calendar** | Events can repeat and remind you |
 
 **Pin** the few things you open all the time. They appear on the project's **Board** and Overview.
@@ -49,13 +49,10 @@ Start with one or two projects you are working on now. Add the others when you g
 
 1. **Open the Dashboard.** "Now" shows what is overdue or due today. **Resume** opens your most recent project.
 2. **Read the Overview.** Start with the next action. Answer anything under "Needs your answer".
-3. **Press Start session** if you want your time recorded. This is optional.
-4. **Work.** If a stray idea turns up, press **N** on the keyboard, save it and carry on.
-5. **Press End session.** Write what you completed and what comes next. This becomes "Where you left off", so do it even when you are tired. One line is enough.
+3. **Work.** If a stray idea turns up, press **N** on the keyboard, save it and carry on.
+4. **Press Log work.** Write what you completed and what comes next. This becomes "Where you left off", so do it even when you are tired. One line is enough. Add the **Time spent** if you want to keep track of it.
 
 **Once a week,** empty the **Inbox**: choose a project for each idea and press **File**. Then check that every active project has a next action.
-
-If you started a session by mistake, **Cancel session** stops the timer and saves nothing.
 
 ## Working with an AI
 
@@ -66,8 +63,9 @@ An AI can write the session note for you. **You review every note, and nothing c
 | | Connected AI | Any other AI |
 | --- | --- | --- |
 | Tested with | Claude Code and the Claude app | Any AI that can follow the note format |
-| It reads the project | By itself, when a session starts | After you press **Copy update for AI** and paste |
-| Its note arrives | By itself, on the Dashboard | After you press **Add AI note** and paste |
+| It reads the project | By itself, when a session starts | After you press **Brief an AI** and paste |
+| Its note arrives | By itself, on the Dashboard | After you press **Log work → Paste an AI note** |
+| Its time is recorded | By itself, from start to end | When you type it in |
 | Set up | Once: [Claude Code](SELF_HOSTING.md#connect-claude-code) or [the Claude app](SELF_HOSTING.md#connect-the-claude-app) | Nothing |
 
 ### Three things to say to a connected AI
@@ -86,8 +84,9 @@ You can start and end as many sessions as you like in the same chat. You can als
 
 1. On the Dashboard or in the project, press **Review**.
 2. Untick what you do not want, and correct what is wrong. Look closely at decisions listed as yours.
-3. Press **Add to** your project.
-4. Look at the result. If it is wrong, press **Undo** before you close the window.
+3. Check the **Time spent**. It runs from "Start Studio Session" to "End Studio Session", so take off long breaks.
+4. Press **Add to** your project.
+5. Look at the result. If it is wrong, press **Undo** before you close the window.
 
 To refuse a whole note, press **Set aside without adding**.
 
@@ -97,10 +96,10 @@ A proposed project works the same way. Press **Review**, then **Create project**
 
 ### With an AI that is not connected
 
-1. In the project, press **Copy update for AI** and paste it into the chat. It includes the format for the note. If you cannot see the button, tick **Show the AI Workspace on this device** in Settings.
+1. In the project, press **Brief an AI** and paste it into the chat. It says where the project stands and includes the format for the note. If you cannot see the button, tick **Show the AI Workspace on this device** in Settings.
 2. Work as usual.
-3. Ask: "Write the session note now, in the format from the update."
-4. Copy the answer. In the project, press **Add AI note**, paste it and press **Review note**.
+3. Ask: "Write the session note now, in the format from the brief."
+4. Copy the answer. In the project, press **Log work**, then **Paste an AI note**. Paste it and press **Review note**.
 
 ### Good habits
 

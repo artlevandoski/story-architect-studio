@@ -6,7 +6,7 @@ import { Dialog, ErrorRetry, Icon, Loading, SaveError, TaskRow, formatDate, jour
 import { TaskForm, formatMinutes } from '../forms';
 import { NextActionForm, StandingForm } from '../projectForms';
 import { copyText } from '../device';
-import { TAB_FOR_KIND, useItemDialogs } from '../items';
+import { itemPlace, useItemDialogs } from '../items';
 import { Markdown } from '../markdown';
 import { useRoute } from '../router';
 import { QuestionRow } from './Questions';
@@ -74,7 +74,7 @@ export function Overview({ project, pins, tasks, projects, items, last, question
 }) {
   const { navigate } = useRoute();
   const showTab = (t: string) => navigate(`/projects/${project.id}?tab=${t}`, { replace: true });
-  const dialogs = useItemDialogs({ onShowTab: (i) => showTab(TAB_FOR_KIND[i.kind]) });
+  const dialogs = useItemDialogs({ onShowTab: (i) => navigate(itemPlace(project.id, i), { replace: true }) });
   const [dialog, setDialog] = useState<'next' | 'done' | 'standing' | 'task' | 'session' | null>(null);
   const [editing, setEditing] = useState<Task | null>(null);
   const [filter, setFilter] = useState<TaskFilter>('all');

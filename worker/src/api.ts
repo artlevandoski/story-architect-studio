@@ -73,6 +73,7 @@ export const toAsset = (r: Row, p = ''): AssetInfo => ({
 export const toItem = (r: Row): Item => ({
   id: String(r.id), projectId: s(r.project_id), kind: r.kind as Item['kind'], title: String(r.title),
   body: String(r.body ?? ''), approval: s(r.approval_state), decidedBy: s(r.decided_by),
+  artRole: (s(r.art_role) as Item['artRole']) ?? null,
   tags: r.tags_json ? (JSON.parse(String(r.tags_json)) as string[]).sort((a, b) => a.localeCompare(b)) : [],
   link: r.link_url ? { url: String(r.link_url), host: String(r.link_host), provider: String(r.link_provider), private: r.link_private === 1 } : null,
   asset: r.a_id ? toAsset(r, 'a_') : null,
@@ -659,10 +660,12 @@ on('POST', '/items/:id/file', (c) => write(c, 'item.file', async () => {
   const projectId = id(c.body, 'projectId', false) ?? null;
   if (projectId) await projectOrThrow(c.env.DB, c.ws, projectId);
   const t = now();
-  const next: Item = { ...current, projectId, updatedAt: t, revision: rev + 1 };
+  // In another project the picture is nobody's logo or cover, so it is listed as ordinary artwork there.
+  const artRole = projectId === current.projectId ? current.artRole ?? null : null;
+  const next: Item = { ...current, projectId, artRole, updatedAt: t, revision: rev + 1 };
   const statements = [c.env.DB.prepare(
-    'UPDATE items SET project_id = ?, updated_at = ?, revision = ? WHERE workspace_id = ? AND id = ? AND revision = ?',
-  ).bind(projectId, t, rev + 1, c.ws, iid, rev)];
+    'UPDATE items SET project_id = ?, art_role = ?, updated_at = ?, revision = ? WHERE workspace_id = ? AND id = ? AND revision = ?',
+  ).bind(projectId, artRole, t, rev + 1, c.ws, iid, rev)];
   // Pins belong to a project board; moving the item removes pins on other boards (never the item).
   statements.push(c.env.DB.prepare(
     `UPDATE pins SET deleted_at = ?, updated_at = ?, revision = revision + 1

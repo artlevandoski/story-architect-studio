@@ -56,9 +56,6 @@ const unfinished = (db: D1Database, who: Caller, projectId: string) => db.prepar
   "SELECT * FROM ai_sessions WHERE workspace_id = ? AND project_id = ? AND connection_id = ? AND status = 'open' AND started_at > ? ORDER BY started_at DESC LIMIT 1",
 ).bind(who.ws, projectId, who.connectionId, ago(RUNNING_MS)).first<Row>();
 
-/** Whether this connection already works on the project, perhaps in another conversation. */
-export const hasAiSession = async (db: D1Database, who: Caller, projectId: string): Promise<boolean> => !!await unfinished(db, who, projectId);
-
 /** When this connection last read the project, so a reader without a session sees what is new too. */
 export async function lastRead(db: D1Database, who: Caller, projectId: string): Promise<string | null> {
   const open = await unfinished(db, who, projectId);

@@ -15,7 +15,7 @@ import {
 } from './api';
 import { newId } from '../../shared/ids';
 import {
-  ARTWORK_LABELS, IMAGE_TYPES, MAX_ORIGINAL_BYTES, MAX_THUMB_BYTES, THUMB_TYPES,
+  ART_ROLES, ARTWORK_LABELS, IMAGE_TYPES, MAX_ORIGINAL_BYTES, MAX_THUMB_BYTES, THUMB_TYPES,
   type AssetInfo, type Item,
 } from '../../shared/types';
 
@@ -69,10 +69,11 @@ on('POST', '/artwork', (c) => write(c, 'artwork.create', async () => {
   const pinId = id(c.body, 'pinId', false);
   const cover = c.body.cover === true;
   const logo = c.body.logo === true;
-  if ((pinId || cover || logo) && !projectId) throw badRequest('Choose a project to pin artwork or use it as a cover or logo.');
+  const artRole = oneOf(c.body, 'artRole', ART_ROLES) ?? null;
+  if ((pinId || cover || logo || artRole) && !projectId) throw badRequest('Choose a project to pin artwork or use it as a cover or logo.');
   const t = now();
   const item: Item = {
-    id: itemId, projectId, kind: 'artwork', title, body: caption, approval: label, decidedBy: null, tags, link: null, asset: null,
+    id: itemId, projectId, kind: 'artwork', title, body: caption, approval: label, decidedBy: null, artRole, tags, link: null, asset: null,
     createdAt: t, updatedAt: t, revision: 1,
   };
   const asset: AssetInfo = {
@@ -81,8 +82,8 @@ on('POST', '/artwork', (c) => write(c, 'artwork.create', async () => {
   };
   const statements = [
     db.prepare(
-      "INSERT INTO items (workspace_id, id, project_id, kind, title, body, approval_state, created_at, updated_at) VALUES (?, ?, ?, 'artwork', ?, ?, ?, ?, ?)",
-    ).bind(c.ws, itemId, projectId, title, caption, label, t, t),
+      "INSERT INTO items (workspace_id, id, project_id, kind, title, body, approval_state, art_role, created_at, updated_at) VALUES (?, ?, ?, 'artwork', ?, ?, ?, ?, ?, ?)",
+    ).bind(c.ws, itemId, projectId, title, caption, label, artRole, t, t),
     insertAsset(c, assetId, itemId, 1, d, t),
     ...tagStatements(db, c.ws, itemId, tags, t, null),
   ];

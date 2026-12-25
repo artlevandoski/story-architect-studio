@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useResource, useStudio, useWrite } from '../data';
+import { Link } from '../router';
 import { Dialog, Empty, ErrorRetry, Icon, Loading, SaveError, journalWhen } from '../ui';
-import { ArtworkForm, EntryForm, JournalEditForm, LinkForm, SessionForm } from '../forms';
+import { ArtworkForm, EntryForm, JournalEditForm, LinkForm } from '../forms';
 import { useMoveToTrash } from '../trash';
 import { DownloadImage, EditButtons, ItemCard, Tags, Approval, useItemDialogs } from '../items';
 import { Markdown } from '../markdown';
@@ -84,7 +85,8 @@ export function NotesTab({ project, items, pins }: { project: Project; items: It
 // ---------- artwork ----------
 
 export function ArtworkTab({ project, items, pins, projects }: { project: Project; items: Item[]; pins: Pin[]; projects: Project[] }) {
-  const art = items.filter((i) => i.kind === 'artwork');
+  const art = items.filter((i) => i.kind === 'artwork' && !i.artRole);
+  const kept = items.filter((i) => i.artRole).length;
   const [adding, setAdding] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const dialogs = useItemDialogs();
@@ -106,6 +108,7 @@ export function ArtworkTab({ project, items, pins, projects }: { project: Projec
           ))}
         </ul>
       )}
+      {kept > 0 && <p className="muted small spaced">Uploaded logos and covers are in <Link to={`/projects/${project.id}?tab=Artwork&edit=images`}>Edit project</Link>.</p>}
       <Dialog open={adding} title="Upload artwork" onClose={() => setAdding(false)}>
         <ArtworkForm projects={projects} defaultProjectId={project.id} onDone={() => setAdding(false)} />
       </Dialog>
@@ -126,6 +129,7 @@ function ArtworkViewer({ project, item, onEdit }: { project: Project; item: Item
   const [problem, setProblem] = useState('');
   const job = useRef<ArtworkUpload | null>(null);
   const isCover = project.coverItemId === item.id;
+  const isLogo = project.logoItemId === item.id;
 
   const replace = async (file?: File) => {
     if (file) {
@@ -151,6 +155,10 @@ function ArtworkViewer({ project, item, onEdit }: { project: Project; item: Item
     const r = await cover.run('PATCH', `/projects/${project.id}`, { coverItemId: isCover ? null : item.id, revision: project.revision });
     if (r) toast(isCover ? 'Cover removed' : 'Set as project cover');
   };
+  const keepOut = async () => {
+    const r = await show.run('PATCH', `/items/${item.id}`, { artRole: isLogo ? 'logo' : 'cover', revision: item.revision });
+    if (r) toast('Kept out of the Artwork tab. It is in Edit project.');
+  };
   const showVersion = async (a: AssetInfo) => {
     const r = await show.run('POST', `/items/${item.id}/show-version`, { assetId: a.id, revision: item.revision });
     if (r) toast(`Showing version ${a.version}`);
@@ -165,6 +173,7 @@ function ArtworkViewer({ project, item, onEdit }: { project: Project; item: Item
         <button type="button" className="btn small" onClick={onEdit}><Icon name="edit" size={16} /> Edit details</button>
         <DownloadImage title={item.title} asset={item.asset} />
         <button type="button" className="btn small" onClick={setCover} disabled={cover.pending} aria-pressed={isCover}>{isCover ? 'Remove as cover' : 'Use as cover'}</button>
+        {(isCover || isLogo) && <button type="button" className="btn small" onClick={keepOut} disabled={show.pending}>Keep out of Artwork</button>}
         <label className="btn small file-btn">
           <Icon name="upload" size={16} /> Replace image
           <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={phase === 'busy'}
@@ -283,10 +292,7 @@ export function JournalEntryActions({ entry, label }: { entry: JournalEntry; lab
   );
 }
 
-export function JournalTab({ project, journal, lastSession, onAddNote }: {
-  project: Project; journal: ProjectDetail['journal']; lastSession: ProjectDetail['lastSession']; onAddNote: () => void;
-}) {
-  const [ending, setEnding] = useState(false);
+export function JournalTab({ project, journal, onLog }: { project: Project; journal: ProjectDetail['journal']; onLog: () => void }) {
   const w = useWrite();
   const [text, setText] = useState('');
   const [id, setId] = useState(newId);
@@ -299,10 +305,7 @@ export function JournalTab({ project, journal, lastSession, onAddNote }: {
   return (
     <>
       <div className="row"><h2>Journal</h2>
-        <div className="row tight wrap">
-          <button type="button" className="btn" onClick={onAddNote}><Icon name="note" /> Add AI note</button>
-          <button type="button" className="btn primary" onClick={() => setEnding(true)}><Icon name="journal" /> End session</button>
-        </div>
+        <button type="button" className="btn primary" onClick={onLog}><Icon name="journal" /> Log work</button>
       </div>
       <form className="inline-add" onSubmit={add}>
         <label className="sr-only" htmlFor="journal-entry">New journal entry</label>
@@ -310,7 +313,7 @@ export function JournalTab({ project, journal, lastSession, onAddNote }: {
         <button className="btn" disabled={w.pending || !text.trim()}>{w.pending ? 'Saving…' : 'Add entry'}</button>
       </form>
       <SaveError error={w.error} onRetry={add} />
-      {journal.length === 0 ? <Empty>No entries yet. End a session to record what you did and what comes next, or add a note an AI wrote.</Empty> : (
+      {journal.length === 0 ? <Empty>No entries yet. Log work to record what you did and what comes next.</Empty> : (
         <ol className="timeline">
           {journal.map((j) => (
             <li key={j.id} className="card">
@@ -326,9 +329,6 @@ export function JournalTab({ project, journal, lastSession, onAddNote }: {
           ))}
         </ol>
       )}
-      <Dialog open={ending} title="End session" onClose={() => setEnding(false)}>
-        <SessionForm project={project} lastSession={lastSession} onDone={() => setEnding(false)} />
-      </Dialog>
     </>
   );
 }

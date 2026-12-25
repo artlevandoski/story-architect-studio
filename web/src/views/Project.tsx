@@ -7,23 +7,23 @@ import { Link, useRoute } from '../router';
 import { Dialog, Empty, ErrorRetry, Icon, Loading, SaveError, TaskRow } from '../ui';
 import { ArtworkUpload, AssetImage, checkImageFile, prepareImage, uploadErrorText } from '../media';
 import { checkProjectLink, MAX_DESCRIPTION_LENGTH } from '../../../shared/links';
-import { SessionForm, TaskForm, TypeField, formatMinutes, useElapsed } from '../forms';
-import { EditButtons, ItemCard, TAB_FOR_KIND, useItemDialogs } from '../items';
-import { TrashButton } from '../trash';
+import { TaskForm, TypeField } from '../forms';
+import { DownloadImage, EditButtons, ItemCard, itemPlace, useItemDialogs } from '../items';
+import { TrashButton, useMoveToTrash } from '../trash';
 import { Markdown } from '../markdown';
 import { CalendarView } from './Calendar';
 import { ArtworkTab, DecisionsTab, JournalTab, LinksTab, NotesTab, PinToggle } from './ProjectTabs';
 import { Overview, TaskTypeFilter, filterTasks, type TaskFilter } from './Overview';
 import { QuestionsTab } from './Questions';
-import { AddNote } from '../noteForm';
-import { AiSessions, ReviewDialog, SayToStart, useAiSessions } from '../aiSessions';
+import { LogWork } from '../logWork';
+import { AiSessions, ReviewDialog, useAiSessions } from '../aiSessions';
 import { useAiVisible } from './Ai';
 import { buildBrief } from '../../../shared/aiBrief';
 import { firstLine, splitNextAction } from '../../../shared/nextAction';
 import { newId } from '../../../shared/ids';
 import {
-  PROJECT_STATES, PROJECT_STATE_LABELS,
-  type AiSession, type Item, type Pin, type Project, type ProjectDetail, type Task, type TrashEntry,
+  ART_ROLE_LABELS, PROJECT_STATES, PROJECT_STATE_LABELS,
+  type AiSession, type ArtRole, type Item, type Pin, type Project, type ProjectDetail, type Task, type TrashEntry,
 } from '../../../shared/types';
 
 const TABS = ['Overview', 'Board', 'Tasks', 'Questions', 'Calendar', 'Ideas', 'Notes', 'Artwork', 'Links', 'Decisions', 'Journal'] as const;
@@ -35,8 +35,7 @@ export function ProjectView({ id }: { id: string }) {
   const all = useResource<Project[]>('/projects');
   const tabBar = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
-  const [ending, setEnding] = useState(false);
-  const [noting, setNoting] = useState(false);
+  const [logging, setLogging] = useState(false);
   const ai = useAiSessions(id);
   const aiVisible = useAiVisible();
   const { today, toast } = useStudio();
@@ -45,6 +44,13 @@ export function ProjectView({ id }: { id: string }) {
   const tab = ALL.includes(search.get('tab') ?? '') ? search.get('tab')! : 'Overview';
   const setTab = (t: string) => navigate(`/projects/${id}?tab=${t}`, { replace: true });
   const loaded = !!detail.data;
+  // Search and the Artwork tab link straight to the uploaded logos and covers.
+  const asked = search.get('edit') === 'images';
+  useEffect(() => { if (asked && loaded) setEditing(true); }, [asked, loaded]);
+  const closeEdit = () => {
+    setEditing(false);
+    if (asked) navigate(`/projects/${id}${search.get('tab') ? `?tab=${tab}` : ''}`, { replace: true });
+  };
   // On narrow screens the tab bar scrolls sideways: keep the open section in view, without moving the page.
   useEffect(() => {
     const bar = tabBar.current;
@@ -76,7 +82,7 @@ export function ProjectView({ id }: { id: string }) {
 
   const copyUpdate = async () => {
     const text = buildBrief({ detail: { ...detail.data!, lastSession, questions }, since: null, today, ending: 'paste' });
-    toast(await copyText(text) ? 'Update copied. Paste it into your AI chat.' : 'Could not copy. Use the AI Workspace to select the text instead.');
+    toast(await copyText(text) ? 'Brief copied. Paste it into your AI chat to start work.' : 'Could not copy. Use the AI Workspace to select the text instead.');
   };
   return (
     <div className="page">
@@ -120,9 +126,8 @@ export function ProjectView({ id }: { id: string }) {
           </div>
         )}
         <div className="row tight wrap banner-actions">
-          <SessionButtons project={project} onEnd={() => setEnding(true)} />
-          <button type="button" className="btn small" onClick={() => setNoting(true)}><Icon name="note" size={16} /> Add AI note</button>
-          {aiVisible && <button type="button" className="btn small" onClick={() => void copyUpdate()}><Icon name="ai" size={16} /> Copy update for AI</button>}
+          <button type="button" className="btn small" onClick={() => setLogging(true)}><Icon name="journal" size={16} /> Log work</button>
+          {aiVisible && <button type="button" className="btn small" onClick={() => void copyUpdate()} title="Copies where the project stands, to paste into any AI chat"><Icon name="ai" size={16} /> Brief an AI</button>}
           <button type="button" className="btn small" onClick={() => setEditing(true)}><Icon name="edit" size={16} /> Edit project</button>
           <button type="button" className="btn small" onClick={toggleFavorite} disabled={fav.pending} aria-pressed={project.favorite}>
             <Icon name="star" size={16} /> {project.favorite ? 'Favorite' : 'Add to favorites'}
@@ -134,7 +139,6 @@ export function ProjectView({ id }: { id: string }) {
       </header>
 
       <AiSessions sessions={ai} onReview={setReviewing} />
-      {project.sessionStartedAt && !ai.length && <SayToStart project={project} />}
 
       <div className="tabs-wrap">
         <div className="tabs" role="tablist" aria-label="Project sections" ref={tabBar}>
@@ -155,33 +159,31 @@ export function ProjectView({ id }: { id: string }) {
         {tab === 'Artwork' && <ArtworkTab project={project} items={items} pins={pins} projects={projects} />}
         {tab === 'Links' && <LinksTab project={project} items={items} pins={pins} projects={projects} />}
         {tab === 'Decisions' && <DecisionsTab project={project} items={items} />}
-        {tab === 'Journal' && <JournalTab project={project} journal={journal} lastSession={lastSession} onAddNote={() => setNoting(true)} />}
+        {tab === 'Journal' && <JournalTab project={project} journal={journal} onLog={() => setLogging(true)} />}
       </div>
 
-      <Dialog open={editing} title="Edit project" onClose={() => setEditing(false)}>
-        <ProjectEditForm project={project} items={items} onDone={() => setEditing(false)} />
-      </Dialog>
-      <Dialog open={noting} title="Add AI note" wide onClose={() => setNoting(false)}>
-        <AddNote project={project} onDone={() => setNoting(false)} />
+      <Dialog open={editing} title="Edit project" onClose={closeEdit}>
+        <ProjectEditForm project={project} items={items} showImages={asked} onDone={closeEdit} />
       </Dialog>
       <ReviewDialog session={reviewing} projects={[project]} onClose={() => setReviewing(null)} />
-      <Dialog open={ending} title="End session" onClose={() => setEnding(false)}>
-        <AiSessions sessions={ai} onReview={(s) => { setEnding(false); setReviewing(s); }} />
-        <SessionForm project={project} lastSession={lastSession} onDone={() => setEnding(false)} />
+      <Dialog open={logging} title="Log work" wide onClose={() => setLogging(false)}>
+        <LogWork project={project} lastSession={lastSession} sessions={ai} onReview={(s) => { setLogging(false); setReviewing(s); }} onDone={() => setLogging(false)} />
       </Dialog>
     </div>
   );
 }
 
-function ProjectEditForm({ project, items, onDone }: { project: Project; items: Item[]; onDone: () => void }) {
+function ProjectEditForm({ project, items, showImages, onDone }: { project: Project; items: Item[]; showImages: boolean; onDone: () => void }) {
   const w = useWrite();
   const { navigate } = useRoute();
   const { toast } = useStudio();
   const [name, setName] = useState(project.name);
   const [type, setType] = useState(project.type);
   const [state, setState] = useState(project.state);
-  const [cover, setCover] = useState(project.coverItemId ?? '');
-  const [logo, setLogo] = useState(project.logoItemId ?? '');
+  // A picture in the trash is not listed here, and saving it again would be refused.
+  const listed = (id: string | null) => (id && items.some((i) => i.id === id) ? id : '');
+  const [cover, setCover] = useState(listed(project.coverItemId));
+  const [logo, setLogo] = useState(listed(project.logoItemId));
   const [description, setDescription] = useState(project.description ?? '');
   const [github, setGithub] = useState(project.githubUrl ?? '');
   const [website, setWebsite] = useState(project.websiteUrl ?? '');
@@ -219,18 +221,14 @@ function ProjectEditForm({ project, items, onDone }: { project: Project; items: 
           </select>
         </label>
       </div>
-      <label className="field">Cover
-        <select value={cover} onChange={(e) => setCover(e.target.value)}>
-          <option value="">Color and type icon</option>
-          {artwork.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
-        </select>
-      </label>
-      {!artwork.length && <p className="muted small">Upload artwork in the Artwork tab to use it as the cover.</p>}
+      <ImageField role="cover" project={project} name={name} artwork={artwork} value={cover} onChange={setCover} />
+      <ImageField role="logo" project={project} name={name} artwork={artwork} value={logo} onChange={setLogo} />
+      <UploadedImages images={items.filter((i) => i.artRole)} inUse={{ cover, logo }} start={showImages}
+        onRemoved={(id) => { if (cover === id) setCover(''); if (logo === id) setLogo(''); }} />
       <label className="field">Description
         <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={MAX_DESCRIPTION_LENGTH}
           placeholder="What is this project, in a sentence or two?" />
       </label>
-      <LogoField project={project} name={name} artwork={artwork} value={logo} onChange={setLogo} />
       <label className="field">GitHub repository
         <input id="edit-github" type="url" inputMode="url" value={github} onChange={(e) => setGithub(e.target.value)} placeholder="https://github.com/you/project"
           aria-invalid={shown && !!githubProblem} aria-describedby="edit-github-help" />
@@ -269,13 +267,19 @@ function ProjectEditForm({ project, items, onDone }: { project: Project; items: 
   );
 }
 
-/** Choose the logo from the project's artwork, or upload one here. */
-function LogoField({ project, name, artwork, value, onChange }: {
-  project: Project; name: string; artwork: Item[]; value: string; onChange: (id: string) => void;
+const IMAGE_FIELDS: Record<ArtRole, { none: string; upload: string; help: string }> = {
+  cover: { none: 'Color and type icon', upload: 'Upload a cover', help: 'Shown on the project card. A wide picture works best.' },
+  logo: { none: 'No logo', upload: 'Upload a logo', help: 'Shown beside the project name. A square PNG with a transparent background works best.' },
+};
+
+/** Choose the cover or logo from the project's pictures, or upload one here. An upload stays out of the Artwork tab. */
+function ImageField({ role, project, name, artwork, value, onChange }: {
+  role: ArtRole; project: Project; name: string; artwork: Item[]; value: string; onChange: (id: string) => void;
 }) {
   const { ws, invalidate, toast } = useStudio();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const words = IMAGE_FIELDS[role];
   const upload = async (file: File | undefined) => {
     if (!file) return;
     const bad = checkImageFile(file);
@@ -284,12 +288,12 @@ function LogoField({ project, name, artwork, value, onChange }: {
     setProblem('');
     try {
       const job = new ArtworkUpload(ws, await prepareImage(file), {
-        art: { projectId: project.id, title: `${name.trim() || project.name} logo`, label: 'approved', logo: true },
+        art: { projectId: project.id, title: `${name.trim() || project.name} ${role}`, label: 'approved', [role]: true, role },
       });
       await job.run();
       onChange(job.itemId);
       invalidate();
-      toast('Logo uploaded');
+      toast(`${ART_ROLE_LABELS[role]} uploaded`);
     } catch (e) {
       setProblem(uploadErrorText(e));
     } finally {
@@ -298,20 +302,61 @@ function LogoField({ project, name, artwork, value, onChange }: {
   };
   return (
     <div className="field">
-      <label htmlFor="edit-logo">Logo</label>
+      <label htmlFor={`edit-${role}`}>{ART_ROLE_LABELS[role]}</label>
       <div className="row tight wrap">
-        <select id="edit-logo" value={value} onChange={(e) => onChange(e.target.value)} className="logo-select">
-          <option value="">No logo</option>
+        <select id={`edit-${role}`} value={value} onChange={(e) => onChange(e.target.value)} className="logo-select" aria-describedby={`edit-${role}-help`}>
+          <option value="">{words.none}</option>
           {artwork.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
         </select>
         <label className={'btn small file-btn' + (busy ? ' disabled' : '')}>
-          <Icon name="upload" size={16} /> {busy ? 'Uploading…' : 'Upload a logo'}
+          <Icon name="upload" size={16} /> {busy ? 'Uploading…' : words.upload}
           <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={busy}
             onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
         </label>
       </div>
-      <span className="muted small">Shown beside the project name. A square PNG with a transparent background works best.</span>
+      <span id={`edit-${role}-help`} className="muted small">{words.help}</span>
       {problem && <span className="save-error small" role="alert">{problem}</span>}
+    </div>
+  );
+}
+
+/** The pictures uploaded as a logo or cover: download one, list it with the artwork after all, or remove it. */
+function UploadedImages({ images, inUse, start, onRemoved }: { images: Item[]; inUse: Record<ArtRole, string>; start: boolean; onRemoved: (id: string) => void }) {
+  const w = useWrite();
+  const trash = useMoveToTrash();
+  const { toast } = useStudio();
+  const box = useRef<HTMLDivElement>(null);
+  // Opened from a link to these pictures: begin here. The dialog focuses its first field, so wait for that.
+  useEffect(() => {
+    if (!start) return;
+    const t = setTimeout(() => { box.current?.focus(); box.current?.scrollIntoView({ block: 'center' }); }, 50);
+    return () => clearTimeout(t);
+  }, [start]);
+  if (!images.length) return null;
+  const show = async (i: Item) => {
+    if (await w.run('PATCH', `/items/${i.id}`, { artRole: null, revision: i.revision })) toast(`“${i.title}” is now in the Artwork tab`);
+  };
+  return (
+    <div className="field" role="group" aria-labelledby="uploaded-images" tabIndex={-1} ref={box}>
+      <span id="uploaded-images">Uploaded logos and covers</span>
+      <ul className="versions uploaded-images">
+        {images.map((i) => (
+          <li key={i.id}>
+            <AssetImage assetId={i.asset?.id} alt="" />
+            <span>{i.title}<br />
+              <span className="muted small">{[inUse.cover === i.id && 'Used as cover', inUse.logo === i.id && 'Used as logo'].filter(Boolean).join(' · ') || 'Not used'}</span>
+            </span>
+            <div className="row tight wrap">
+              <DownloadImage title={i.title} asset={i.asset} />
+              <button type="button" className="btn small" onClick={() => void show(i)} disabled={w.pending} aria-label={`Show ${i.title} in Artwork`}>Show in Artwork</button>
+              <button type="button" className="btn small danger" disabled={trash.pending} title="Move to trash" aria-label={`Move ${i.title} to trash`}
+                onClick={async () => { if (await trash.move('item', i.id, i.title)) onRemoved(i.id); }}><Icon name="trash" size={16} /></button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <span className="muted small">These stay out of the Artwork tab.</span>
+      <SaveError error={w.error ?? trash.error} />
     </div>
   );
 }
@@ -330,9 +375,9 @@ function MovePin({ project, pin, first, last }: { project: Project; pin: Pin; fi
 function Board({ project, pins, items }: { project: Project; pins: Pin[]; items: Item[] }) {
   const dialogs = useItemDialogs();
   const { navigate } = useRoute();
-  const unpinned = items.filter((i) => i.kind !== 'task' && !pins.some((p) => p.itemId === i.id));
+  const unpinned = items.filter((i) => i.kind !== 'task' && !i.artRole && !pins.some((p) => p.itemId === i.id));
   const openTab = (i: Item) => {
-    navigate(`/projects/${project.id}?tab=${TAB_FOR_KIND[i.kind]}`, { replace: true });
+    navigate(itemPlace(project.id, i), { replace: true });
   };
   return (
     <>
@@ -500,33 +545,5 @@ function ConvertForm({ item, onDone }: { item: Item; onDone: () => void }) {
       <SaveError error={w.error} onRetry={submit} />
       <button className="btn primary" disabled={w.pending}>{w.pending ? 'Saving…' : 'Create task'}</button>
     </form>
-  );
-}
-
-/**
- * Start session times a creative block; End session records the time, what was
- * done and the next action in the journal. A session can also be ended without
- * a timer.
- */
-function SessionButtons({ project, onEnd }: { project: Project; onEnd: () => void }) {
-  const w = useWrite();
-  const { toast } = useStudio();
-  const elapsed = useElapsed(project.sessionStartedAt);
-  const set = async (action: 'start' | 'cancel') => {
-    const r = await w.run('POST', `/projects/${project.id}/session`, { action });
-    if (r) toast(action === 'start' ? 'Session started' : 'Session cancelled. Nothing was saved to the journal.');
-  };
-  return (
-    <>
-      {elapsed === null ? (
-        <button type="button" className="btn small" onClick={() => set('start')} disabled={w.pending}><Icon name="clock" size={16} /> Start session</button>
-      ) : (
-        <span className="session-live" role="status"><Icon name="clock" size={16} /> In session · {formatMinutes(elapsed)}</span>
-      )}
-      <button type="button" className={'btn small' + (elapsed !== null ? ' primary' : '')} onClick={onEnd}><Icon name="journal" size={16} /> End session</button>
-      {elapsed !== null && <button type="button" className="btn small" onClick={() => set('cancel')} disabled={w.pending}
-        title="Stops the timer without saving anything">Cancel session</button>}
-      <SaveError error={w.error} />
-    </>
   );
 }

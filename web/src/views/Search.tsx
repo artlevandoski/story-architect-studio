@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useResource } from '../data';
 import { Link, useRoute } from '../router';
 import { Empty, ErrorRetry, Icon, Loading } from '../ui';
-import { ITEM_KIND_LABELS, type Project, type SearchResult } from '../../../shared/types';
+import { ART_ROLE_LABELS, ITEM_KIND_LABELS, type Project, type SearchResult } from '../../../shared/types';
 
 const TAB_FOR: Record<string, string> = {
   idea: 'Ideas', note: 'Notes', artwork: 'Artwork', link: 'Links', decision: 'Decisions', task: 'Tasks', journal: 'Journal', question: 'Questions',
@@ -12,6 +12,7 @@ const label = (t: SearchResult['type']) => (t === 'project' ? 'Project' : t === 
 function target(r: SearchResult): string {
   if (r.type === 'project') return `/projects/${r.id}`;
   if (!r.projectId) return r.type === 'task' ? '/tasks' : '/inbox';
+  if (r.artRole) return `/projects/${r.projectId}?edit=images`;
   return `/projects/${r.projectId}?tab=${TAB_FOR[r.type] ?? 'Overview'}`;
 }
 
@@ -70,7 +71,7 @@ export function SearchView() {
                 {results.data.map((r) => (
                   <li key={r.type + r.id}>
                     <Link to={target(r)} className="result">
-                      <span className="tag">{label(r.type)}</span>
+                      <span className="tag">{r.artRole ? ART_ROLE_LABELS[r.artRole] : label(r.type)}</span>
                       <span className="result-title">{r.title}</span>
                       {r.snippet && <span className="muted small">{r.snippet}</span>}
                       {r.type !== 'project' && <span className="muted small">{name(r.projectId) ?? (r.type === 'task' ? 'Unassigned' : 'Inbox')}</span>}

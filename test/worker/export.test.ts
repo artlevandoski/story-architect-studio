@@ -39,6 +39,9 @@ async function stock(a: C) {
     thumbType: 'image/png', thumbBytes: v2.t.byteLength, thumbDigest: await sha256Hex(v2.t),
   })).body;
   await upload(a, 'tester-a', second.upload, v2.o, v2.t);
+  // Kept out of the Artwork tab.
+  const artNow = (await a.get(`/items/${artId}`)).body;
+  expect((await a.send('PATCH', `/items/${artId}`, { artRole: 'cover', revision: artNow.revision })).status).toBe(200);
   // The same artwork as the logo, plus the banner details.
   const now = (await a.get(`/projects/${p.id}`)).body.project;
   expect((await a.send('PATCH', `/projects/${p.id}`, {
@@ -159,6 +162,7 @@ describe('export and import', () => {
       return { ...c, items: c.items.map(({ updatedAt: _u, ...i }) => i), projects: c.projects.map(({ updatedAt: _u, ...p }) => p) };
     };
     expect(strip(subset)).toEqual(strip(d));
+    expect(subset.items.filter((i) => i.kind === 'artwork').every((i) => i.artRole === 'cover')).toBe(true);
 
     // The artwork bytes are identical.
     for (const asset of d.assets) {

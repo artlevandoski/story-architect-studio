@@ -47,7 +47,7 @@ Today I want to: [the job]
 
 **It is connected, but cannot open the folder:** attach the files it needs and leave out the second line.
 
-**It is not connected:** in the studio, press **Copy update for AI**. Paste it into the chat, attach `AGENTS.md` and the files it needs, and add:
+**It is not connected:** in the studio, press **Brief an AI**. Paste it into the chat, attach `AGENTS.md` and the files it needs, and add:
 
 ```text
 Read all of this first. Then tell me in a few sentences where the project stands and what you could not open.
@@ -57,7 +57,7 @@ Today I want to: [the job]
 ## End a chat
 
 - **Connected:** say "End Studio Session", then press **Review** in the studio.
-- **Not connected:** say "Wrap up". Save the file in `inbox`, then drop it into **Add AI note** in the studio.
+- **Not connected:** say "Wrap up". Save the file in `inbox`, then drop it into **Log work → Paste an AI note** in the studio.
 
 Save pictures, recordings and new text in the folder before you leave the chat. A session note is a summary, not a copy of your work.
 

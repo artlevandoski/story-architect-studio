@@ -7,7 +7,7 @@ This folder holds the project's files. Story Architect Studio holds where the pr
 - Read README.md, the files in docs/ that matter for the task, and anything waiting in inbox/.
 - If you cannot open a file, say so. Do not guess.
 - If you are connected to the studio, the owner says "Start Studio Session". Use the studio's tools, and the Story Architect Studio ID from README.md if you need to name the project.
-- If the owner says it and you do not have those tools, say that you are not connected. Do not act out a session. Ask for the text from "Copy update for AI" in the studio instead.
+- If the owner says it and you do not have those tools, say that you are not connected. Do not act out a session. Ask for the text from "Brief an AI" in the studio instead.
 
 ## While you work
 
@@ -20,7 +20,7 @@ This folder holds the project's files. Story Architect Studio holds where the pr
 
 **Connected to the studio:** when the owner says "End Studio Session", send the note with the studio's tool. Do not save a second copy here.
 
-**Not connected:** when the owner says "Wrap up", write the note below. Save it in inbox/, or give it as a file to download, named `YYYY-MM-DD_AI-Name_Topic.md`. The owner adds it to the studio with "Add AI note".
+**Not connected:** when the owner says "Wrap up", write the note below. Save it in inbox/, or give it as a file to download, named `YYYY-MM-DD_AI-Name_Topic.md`. The owner adds it to the studio with "Log work", then "Paste an AI note".
 
 **Either way:** save new content, such as a chapter, a song or a character sheet, in full as its own file in inbox/. If you cannot save files, give it to the owner in full. Say which files in docs/ should change.
 

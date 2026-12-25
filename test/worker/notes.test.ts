@@ -35,7 +35,7 @@ describe('adding an AI note', () => {
     const before = await detail();
     const note = `# Full\r\n\r\nnote ${uid()}`;
     const r = await add(note, {
-      body: 'Did things', aiName: 'Claude Code', commit: 'abc1234', lastAction: 'It stands well', nextAction: 'New action', nextSteps: 'One\nTwo', journalNext: 'New action\nOne\nTwo',
+      body: 'Did things', aiName: 'Claude Code', commit: 'abc1234', lastAction: 'It stands well', nextAction: 'New action', nextSteps: 'One\nTwo', journalNext: 'New action\nOne\nTwo', durationMin: 30,
       standing: { works: 'New works', date: day(-1), by: 'Claude Code' },
       tasks: [{ id: uid(), title: 'Test it', type: 'test', details: 'On A4' }, { id: uid(), title: 'Write it' }],
       questions: [{ id: uid(), question: 'Which one?', askedBy: 'Claude Code' }],
@@ -47,7 +47,7 @@ describe('adding an AI note', () => {
     expect(d.project).toMatchObject({ lastAction: 'It stands well', nextAction: 'New action', nextSteps: 'One\nTwo', openQuestions: 1, sessionStartedAt: before.project.sessionStartedAt,
       standing: { works: 'New works', halfDone: null, broken: null, date: day(-1), by: 'Claude Code' } });
     expect(d.project.sessionStartedAt).not.toBeNull();
-    expect(d.lastSession).toMatchObject({ body: 'Did things', aiName: 'Claude Code', commit: 'abc1234', hasFullNote: true, durationMin: null, workDate: day(-1) });
+    expect(d.lastSession).toMatchObject({ body: 'Did things', aiName: 'Claude Code', commit: 'abc1234', hasFullNote: true, durationMin: 30, workDate: day(-1) });
     expect((await a.get(`/journal/${d.lastSession!.id}/note`)).body.note).toBe(note);
     expect(d.tasks.find((t) => t.id === task.id)!.completedAt).not.toBeNull();
     expect(d.tasks.find((t) => t.title === 'Test it')).toMatchObject({ type: 'test', details: 'On A4' });
