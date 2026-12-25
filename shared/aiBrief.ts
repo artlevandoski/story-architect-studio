@@ -28,6 +28,33 @@ Ideas:`;
 
 export const NOTE_RULES = `Keep every label, one list entry per line. Write "None" where there is nothing to say; it changes nothing. If Works, Half done or Broken has content, the three replace what is saved, so fill in all three. Under "Decisions by the owner" put only what the owner chose or approved. Never report work, tests or decisions that did not happen. Include no passwords, keys or private addresses. After the block, add a "## Details" section with anything worth keeping.`;
 
+/** What an AI does to set up a new project from the work at hand. The owner only fills the gaps. */
+export const kickoffGuide = (input: { today: string; types: readonly string[]; projects: string[] }) => `# Set up a new project
+
+Nothing is created yet. You gather, the owner checks it in the studio, and only then does the project exist.
+
+1. Use what you already have: this conversation and, if you can read files, the README, notes, plans and recent Git history of the folder you work in. Only read. Leave out passwords, keys, private addresses and anything about other people.
+2. Check the list of projects below. If one of them is this work, ask the owner whether to start a session on it instead.
+3. Ask the owner only what you could not find and what matters, in one message, five questions at most. Usually: the name, what it is for and for whom, where it stands today, and what comes next. If they want to skip a question, put it under "Questions for the owner".
+4. Call propose_project. Mark guesses as guesses, or ask. Never invent progress, tasks or decisions.
+
+Types: ${input.types.join(', ')}. A short type of your own is fine when none fits.
+
+## Projects you may read
+
+${input.projects.length ? input.projects.map((n) => `- ${line(n, 120)}`).join('\n') : 'None.'}
+
+## The starting note
+
+It has no Project or Studio ID line. "Done this session" is what exists so far. Do not repeat the next action or its steps under "Tasks to add": those are for other work.
+
+${'```text'}
+${noteTemplate('', '', input.today).split('\n').filter((l) => !/^(Project|Studio ID):/.test(l)).join('\n')}
+${'```'}
+
+${NOTE_RULES}
+`;
+
 export interface BriefInput {
   detail: ProjectDetail;
   /** When this AI last read the project. Null: never, so nothing is marked as new. */

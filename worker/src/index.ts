@@ -4,6 +4,7 @@ import './studio';
 import './questions';
 import './notes';
 import './aiSessions';
+import './aiProposals';
 import './media';
 import './importer';
 import './calendar';

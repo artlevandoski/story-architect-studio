@@ -6,6 +6,7 @@ import { TaskForm } from '../forms';
 import { resumeProject } from '../../../shared/projectOrder';
 import { HealthNotice } from '../health';
 import { AiSessions, ReviewDialog, useAiSessions } from '../aiSessions';
+import { AiProposals } from '../aiProposals';
 import { bucketTask } from '../../../shared/dates';
 import { workDay } from '../../../shared/journal';
 import { splitNextAction } from '../../../shared/nextAction';
@@ -36,6 +37,7 @@ export function Dashboard() {
   return (
     <div className="page">
       <HealthNotice />
+      <AiProposals />
       <AiSessions sessions={ai} onReview={setReviewing} named />
       <div className="dash">
         <section className="card today" aria-labelledby="today-h">

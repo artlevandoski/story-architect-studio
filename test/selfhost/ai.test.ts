@@ -133,7 +133,7 @@ describe('AI connections', () => {
     expect((await t.rpc(key, 'initialize', { protocolVersion: '1999-01-01' })).body.result.protocolVersion).toBe('2025-11-25');
     const note = await t.call('POST', '/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, { authorization: `Bearer ${key}` });
     expect([note.status, note.text]).toEqual([202, '']);
-    expect((await t.rpc(key, 'tools/list')).body.result.tools.map((x: any) => x.name)).toEqual(['list_projects', 'read_project', 'start_session', 'end_session']);
+    expect((await t.rpc(key, 'tools/list')).body.result.tools.map((x: any) => x.name)).toEqual(['list_projects', 'read_project', 'start_session', 'new_project_guide', 'propose_project', 'end_session']);
 
     const modern = (method: string, params: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
       t.rpc(key, method, { ...params, _meta: META }, { 'mcp-protocol-version': '2026-07-28', 'mcp-method': method, ...headers });
@@ -247,6 +247,68 @@ describe('AI connections', () => {
     expect(parseExport(await other.owner.get('/export')).aiNotes).toEqual(d.aiNotes);
     expect((await other.owner.send('POST', '/restore/check', restoreIds(d))).body.aiNotes.live).toHaveLength(1);
     expect((await other.owner.get('/ai-sessions'))[0].status).toBe('waiting');
+  });
+
+  it('proposes a new project that exists only once the owner creates it', async () => {
+    const [t, other] = [await studio(), await studio()];
+    await t.enable();
+    const a = await t.project('Harbor Lights');
+    const key = await t.key('Claude Code');
+    const note = NOTE('', '').replace(/^(Project|Studio ID):.*\n/gm, '');
+    const idea = { name: 'Paper Moon', type: 'Novel', description: 'A quiet mystery.', note };
+    const idOf = (text: string) => /proposal_id: (\S+)/.exec(text)![1]!;
+
+    const guide = (await t.tool(key, 'new_project_guide')).text;
+    expect(guide).toContain('- Harbor Lights');
+    expect(guide).not.toMatch(/^(Project|Studio ID):/m);
+    expect((await t.tool(await t.key('Reader', null, false), 'new_project_guide')).error).toBe(true);
+    // Refused: no name, no block, a key inside, a name the studio has.
+    for (const bad of [{ name: ' ' }, { note: 'Hello' }, { description: 'password = hunter2hunter2' }, { description: 'x'.repeat(1001) }, { type: 'x'.repeat(41) }, { name: 'harbor lights' }]) {
+      expect((await t.tool(key, 'propose_project', { ...idea, ...bad })).error, JSON.stringify(bad).slice(0, 50)).toBe(true);
+    }
+    const pid = idOf((await t.tool(key, 'propose_project', { ...idea, name: 'Paper' })).text);
+    expect((await t.tool(key, 'propose_project', { ...idea, proposal_id: pid })).text).toContain('replaced');
+    // Another connection can neither replace nor find it.
+    const codex = await t.key('Codex', [a]);
+    expect((await t.tool(codex, 'propose_project', { ...idea, proposal_id: pid })).error).toBe(true);
+    expect((await t.tool(codex, 'start_session', { project: pid })).text).not.toContain('Paper Moon');
+
+    expect(await t.owner.get('/projects')).toHaveLength(1);
+    expect(await t.owner.get('/ai-proposals')).toMatchObject([{ id: pid, name: 'Paper Moon', status: 'waiting' }]);
+    expect(await t.tool(key, 'start_session', { project: pid })).toMatchObject({ error: true, text: expect.stringContaining('has not created') });
+
+    // Undecided, it travels with an export.
+    const d = parseExport(await t.owner.get('/export'));
+    expect(d.aiProposals).toMatchObject([{ id: pid, ...idea }]);
+    for (const step of restoreSteps(d)) expect((await other.owner.send('POST', '/restore/commit', step)).status).toBe(200);
+    expect(parseExport(await other.owner.get('/export')).aiProposals).toEqual(d.aiProposals);
+    expect((await other.owner.send('POST', '/restore/check', restoreIds(d))).body.aiProposals.live).toEqual([pid]);
+
+    // Set aside and back, then created under another name.
+    expect((await t.owner.send('POST', `/ai-proposals/${pid}/discard`, {})).status).toBe(200);
+    expect((await t.tool(key, 'start_session', { project: pid })).text).toContain('aside');
+    expect((await t.owner.send('POST', `/ai-proposals/${pid}/accept`, { projectId: crypto.randomUUID(), name: 'X' })).status).toBe(409);
+    await t.owner.send('POST', `/ai-proposals/${pid}/discard`, { undo: true });
+    const made = crypto.randomUUID();
+    const accept = (projectId: string) => t.owner.send('POST', `/ai-proposals/${pid}/accept`, { projectId, name: 'Paper Sun', type: 'Novel', state: 'active', description: 'A quiet mystery.' });
+    expect((await accept(made)).body).toMatchObject({ id: made, name: 'Paper Sun', type: 'Novel', state: 'active', description: 'A quiet mystery.' });
+    expect((await accept(crypto.randomUUID())).status).toBe(409);
+    expect(await t.owner.get('/projects')).toHaveLength(2);
+    expect(await t.owner.get('/ai-proposals')).toEqual([]);
+    expect((await t.owner.get(`/projects/${made}`)).tasks).toEqual([]);
+    expect(await t.owner.get(`/ai-sessions/${pid}`)).toMatchObject({ projectId: made, status: 'waiting', note });
+
+    // The chat keeps working with the ID it was given.
+    const s = await t.tool(key, 'start_session', { project: pid });
+    expect(s.data).toMatchObject({ studio_id: made });
+    await t.tool(key, 'end_session', { session_id: s.data.session_id, note });
+    expect((await t.owner.get('/ai-sessions')).map((x: any) => x.status)).toEqual(['waiting', 'waiting']);
+
+    // A limited connection is told the owner has to allow the new project.
+    const limited = await t.tool(codex, 'propose_project', { ...idea, name: 'Tin Star' });
+    expect(limited.text).toContain('may only read chosen projects');
+    await t.owner.send('POST', `/ai-proposals/${idOf(limited.text)}/accept`, { projectId: crypto.randomUUID(), name: 'Tin Star', type: 'Novel' });
+    expect(await t.tool(codex, 'start_session', { project: idOf(limited.text) })).toMatchObject({ error: true, text: expect.stringContaining('may not read it') });
   });
 
   it('lets an app connect after the owner approves it, and closes a copied sign-in', async () => {

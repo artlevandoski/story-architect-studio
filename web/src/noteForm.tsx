@@ -162,7 +162,7 @@ function Review({ text, here, onBack, other, aiSessionId, onSaved }: {
   return (
     <div className="stack">
       <StepHeading>Check what will change</StepHeading>
-      {match.kind === 'here' && <p>For <strong>{here.name}</strong>.{!match.named && ' The note names no project.'}</p>}
+      {match.kind === 'here' && <p>For <strong>{here.name}</strong>.{!match.named && !aiSessionId && ' The note names no project.'}</p>}
       {match.kind === 'other' && (
         <fieldset className="conflict">
           <legend className="sr-only">Which project is this note for?</legend>
@@ -268,6 +268,8 @@ const standingText = (s: Standing | null) => (s
 function Changes({ text, note, target, aiSessionId, onSaved }: {
   text: string; note: AiNote; target: Project; aiSessionId?: string; onSaved: (p: Project, s: NoteSaved, what: string[]) => void;
 }) {
+  // A note from a connection already belongs to a project, so it need not name one.
+  const missing = note.missing.filter((m) => !aiSessionId || !['Project', 'Studio ID'].includes(m));
   const w = useWrite();
   const { today, session } = useStudio();
   const future = !!note.workDate && note.workDate > today;
@@ -445,7 +447,7 @@ function Changes({ text, note, target, aiSessionId, onSaved }: {
         </section>
       )}
 
-      {note.missing.length > 0 && <p className="muted small">Not in the note: {note.missing.join(', ')}. Those stay as they are.</p>}
+      {missing.length > 0 && <p className="muted small">Not in the note: {missing.join(', ')}. Those stay as they are.</p>}
       {problems.length > 0 && <ul className="save-error note-problems" role="alert">{[...new Set(problems)].map((p) => <li key={p}>{p}</li>)}</ul>}
       {latest.error && <ErrorRetry error={latest.error} onRetry={latest.reload} what="the project" />}
       {stale ? (

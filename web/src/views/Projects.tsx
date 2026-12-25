@@ -4,6 +4,7 @@ import { Link, useRoute } from '../router';
 import { splitNextAction } from '../../../shared/nextAction';
 import { Dialog, Empty, ErrorRetry, Icon, Loading, ProjectArt } from '../ui';
 import { ProjectForm } from '../forms';
+import { AiProposals, SayToPropose } from '../aiProposals';
 import { PROJECT_STATES, PROJECT_STATE_LABELS, type Project } from '../../../shared/types';
 import { AssetImage } from '../media';
 import { PROJECT_SORTS, projectSections, resumeProject, type ProjectSection, type ProjectSort, type SectionKey } from '../../../shared/projectOrder';
@@ -109,6 +110,8 @@ export function ProjectsView() {
         <button type="button" className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" /> New project</button>
       </div>
 
+      <AiProposals />
+
       <div className="toolbar">
         <label className="field inline">Show
           <select value={filter} onChange={(e) => { setFilter(e.target.value); setClosedInFilter([]); }}>
@@ -155,6 +158,7 @@ export function ProjectsView() {
         )}
 
       <Dialog open={creating} title="New project" onClose={() => setCreating(false)}>
+        <SayToPropose />
         <ProjectForm onDone={(p) => navigate(`/projects/${p.id}`)} />
       </Dialog>
     </div>

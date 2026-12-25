@@ -70,7 +70,7 @@ const sample = (): ExportData => ({
     { id: 'i2', projectId: null, kind: 'idea', title: 'Loose', body: 'Body', approval: null, sourceItemId: null, assetId: null, tags: ['x'], link: null, createdAt: 'x', updatedAt: 'x' },
     { id: 'i3', projectId: 'p1', kind: 'task', title: 'Draft', body: '', approval: null, sourceItemId: null, assetId: null, tags: [], link: null, createdAt: 'x', updatedAt: 'x' },
   ],
-  pins: [], taskOccurrences: [], events: [], journal: [], questions: [], aiNotes: [],
+  pins: [], taskOccurrences: [], events: [], journal: [], questions: [], aiNotes: [], aiProposals: [],
   tasks: [{ itemId: 'i3', dueDate: '2027-02-01', priority: 'normal', completedAt: null, recurrence: null, createdAt: 'x', updatedAt: 'x' }],
   assets: [{ id: 'a1', itemId: 'i1', version: 1, contentType: 'image/png', bytes: 1, digest: 'd', width: 1, height: 1, createdAt: 'x' }],
 });
@@ -98,6 +98,9 @@ describe('export format', () => {
     const { aiNotes: __, ...two } = sample();
     expect(parseExport({ ...JSON.parse(JSON.stringify(two)), version: 2 }).aiNotes).toEqual([]);
     expect(() => parseExport({ ...two, version: 3 })).toThrow(/missing aiNotes/);
+    const { aiProposals: ___, ...three } = sample();
+    expect(parseExport({ ...JSON.parse(JSON.stringify(three)), version: 3 }).aiProposals).toEqual([]);
+    expect(() => parseExport({ ...three, version: 4 })).toThrow(/missing aiProposals/);
   });
 
   it('splits an import so full notes never pass the request limit', () => {

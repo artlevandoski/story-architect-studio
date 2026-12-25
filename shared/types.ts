@@ -249,6 +249,13 @@ export interface AiSession {
 }
 export interface AiSessionNote extends AiSession { note: string | null }
 
+/** A new project a connected AI proposes. It becomes one only when the owner creates it. */
+export interface AiProposal {
+  id: string; aiName: string; connectionId: string; name: string; type: string; description: string | null;
+  status: 'waiting' | 'accepted' | 'discarded'; projectId: string | null; sentAt: string;
+}
+export interface AiProposalNote extends AiProposal { note: string | null }
+
 /** Settings, AI connections (self-hosted edition). projects null means all of them, also later ones. */
 export interface AiConnection {
   id: string; name: string; kind: 'app' | 'key'; projects: string[] | null; canSend: boolean; createdAt: string; usedAt: string | null;

@@ -153,6 +153,8 @@ A connected AI reads a project's current state when you start a session with it,
 4. In a new Claude Code session, say "Start Studio Session". The first time in a chat, Claude asks for the project's name or ID (you can also say it at once: "Start Studio Session on Harbor Lights"). When you finish, say "End Studio Session". After that, the two short phrases are enough in that chat, as often as you like.
 5. The note waits on the Dashboard and in the project. Press **Review**, then add it.
 
+For work that is not in the studio yet, say "Start Studio Project" in its chat. Claude gathers what the chat and its folder already tell, asks you what is missing and sends the project to the Dashboard. Press **Review**, check it, press **Create project**, then add its starting note. Nothing exists before you create it.
+
 A chat that was open before you connected does not know the studio yet: quit Claude Code or the Claude app fully, open it again and go back to that chat. The conversation is kept.
 
 You can work on several projects at once, each in its own Claude Code session. **Disconnect** in Settings stops a connection at once. Backups leave connections out, so after a restore, connect again. What the AI reads goes to the company behind it.

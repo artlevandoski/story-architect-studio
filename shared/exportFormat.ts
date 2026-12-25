@@ -8,12 +8,13 @@
 // details, task types and who made a decision. An older studio would drop them
 // without a word, so it must refuse the file.
 // Version 3 (schema 14) adds notes from connected AIs that wait for review.
+// Version 4 (schema 15) adds new projects they propose.
 
 import { listLines, splitNextAction } from './nextAction';
 import type { Standing } from './types';
 
 export const EXPORT_FORMAT = 'story-architect-studio-export';
-export const EXPORT_VERSION = 3;
+export const EXPORT_VERSION = 4;
 
 export interface ExportProject {
   id: string; name: string; type: string; color: string; state: string; favorite: boolean; nextAction: string | null;
@@ -64,6 +65,10 @@ export interface ExportQuestion {
 export interface ExportAiNote {
   id: string; projectId: string; aiName: string; note: string; startedAt: string | null; sentAt: string; createdAt: string; updatedAt: string;
 }
+/** A new project a connected AI proposed, not decided yet. */
+export interface ExportAiProposal {
+  id: string; aiName: string; name: string; type: string; description: string | null; note: string; sentAt: string; createdAt: string; updatedAt: string;
+}
 export interface ExportAsset {
   id: string; itemId: string; version: number; contentType: string; bytes: number; digest: string;
   width: number | null; height: number | null; createdAt: string;
@@ -92,15 +97,17 @@ export interface ExportData {
   questions: ExportQuestion[];
   /** Added in version 3; read as empty from older exports. */
   aiNotes: ExportAiNote[];
+  /** Added in version 4; read as empty from older exports. */
+  aiProposals: ExportAiProposal[];
   assets: ExportAsset[];
 }
 
-export const EXPORT_SCHEMA = 14;
+export const EXPORT_SCHEMA = 15;
 
-export function exportCounts(d: Pick<ExportData, 'projects' | 'items' | 'tasks' | 'events' | 'journal' | 'questions' | 'aiNotes' | 'assets'>) {
+export function exportCounts(d: Pick<ExportData, 'projects' | 'items' | 'tasks' | 'events' | 'journal' | 'questions' | 'aiNotes' | 'aiProposals' | 'assets'>) {
   return {
     projects: d.projects.length, items: d.items.filter((i) => i.kind !== 'task').length, tasks: d.tasks.length,
-    events: d.events.length, journal: d.journal.length, questions: d.questions.length, aiNotes: d.aiNotes.length, artwork: d.assets.length,
+    events: d.events.length, journal: d.journal.length, questions: d.questions.length, aiNotes: d.aiNotes.length, aiProposals: d.aiProposals.length, artwork: d.assets.length,
   };
 }
 
@@ -292,12 +299,14 @@ export function parseExport(json: unknown): ExportData {
   if (!Array.isArray(d.questions)) throw new ExportFormatError('export.json is missing questions.');
   if (d.aiNotes === undefined && d.version < 3) d.aiNotes = [];
   if (!Array.isArray(d.aiNotes)) throw new ExportFormatError('export.json is missing aiNotes.');
+  if (d.aiProposals === undefined && d.version < 4) d.aiProposals = [];
+  if (!Array.isArray(d.aiProposals)) throw new ExportFormatError('export.json is missing aiProposals.');
   return d as ExportData;
 }
 
 // ---------- import plan ----------
 
-export type RestoreKind = 'projects' | 'items' | 'tasks' | 'events' | 'pins' | 'journal' | 'questions' | 'aiNotes' | 'assets';
+export type RestoreKind = 'projects' | 'items' | 'tasks' | 'events' | 'pins' | 'journal' | 'questions' | 'aiNotes' | 'aiProposals' | 'assets';
 export interface RestoreStep { kind: RestoreKind | 'links'; records: Record<string, unknown>[] }
 
 /** IDs per kind, for asking the studio which records already exist. */
@@ -305,7 +314,7 @@ export function restoreIds(d: ExportData): Record<RestoreKind, string[]> {
   return {
     projects: d.projects.map((p) => p.id), items: d.items.map((i) => i.id), tasks: d.tasks.map((t) => t.itemId),
     events: d.events.map((e) => e.id), pins: d.pins.map((p) => p.id), journal: d.journal.map((j) => j.id),
-    questions: d.questions.map((q) => q.id), aiNotes: d.aiNotes.map((x) => x.id),
+    questions: d.questions.map((q) => q.id), aiNotes: d.aiNotes.map((x) => x.id), aiProposals: d.aiProposals.map((x) => x.id),
     assets: d.assets.map((a) => a.id),
   };
 }
@@ -345,6 +354,7 @@ export function restoreSteps(d: ExportData, size = 200): RestoreStep[] {
   add('journal', d.journal.map((j) => ({ ...j })));
   add('questions', d.questions.map((q) => ({ ...q })));
   add('aiNotes', d.aiNotes.map((x) => ({ ...x })));
+  add('aiProposals', d.aiProposals.map((x) => ({ ...x })));
   const itemIds = new Set(d.items.map((i) => i.id));
   add('links', [
     ...d.items.filter((i) => i.sourceItemId && itemIds.has(i.sourceItemId)).map((i) => ({ itemId: i.id, sourceItemId: i.sourceItemId })),

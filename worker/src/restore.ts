@@ -33,6 +33,7 @@ const TABLE = {
   journal: { table: 'journal_entries', key: 'id' },
   questions: { table: 'questions', key: 'id' },
   aiNotes: { table: 'ai_sessions', key: 'id' },
+  aiProposals: { table: 'ai_proposals', key: 'id' },
   assets: { table: 'assets', key: 'id' },
 } as const;
 type Kind = keyof typeof TABLE;
@@ -45,7 +46,7 @@ async function existing(c: Ctx, kind: Kind, ids: string[]): Promise<{ live: Set<
   for (let i = 0; i < ids.length; i += 90) {
     const ch = ids.slice(i, i + 90);
     const { results } = await c.env.DB.prepare(
-      `SELECT ${key} AS id, ${kind === 'aiNotes' ? 'NULL AS deleted_at' : 'deleted_at'} FROM ${table} WHERE workspace_id = ? AND ${key} IN (${ch.map(() => '?').join(',')})`,
+      `SELECT ${key} AS id, ${kind === 'aiNotes' || kind === 'aiProposals' ? 'NULL AS deleted_at' : 'deleted_at'} FROM ${table} WHERE workspace_id = ? AND ${key} IN (${ch.map(() => '?').join(',')})`,
     ).bind(c.ws, ...ch).all<{ id: string; deleted_at: string | null }>();
     for (const r of results) (r.deleted_at ? trashed : live).add(r.id);
   }
@@ -80,7 +81,7 @@ const bool = (r: Row, key: string) => r[key] === true;
 
 /**
  * Commits one chunk of one kind. The page sends kinds in dependency order:
- * projects, items, tasks, events, pins, journal, questions, aiNotes, assets, then "links" (item
+ * projects, items, tasks, events, pins, journal, questions, aiNotes, aiProposals, assets, then "links" (item
  * sources, covers) once everything they point at exists.
  */
 on('POST', '/restore/commit', (c) => write(c, 'restore.commit', async () => {
@@ -253,6 +254,15 @@ on('POST', '/restore/commit', (c) => write(c, 'restore.commit', async () => {
          VALUES (?, ?, ?, ?, '', ?, 'waiting', ?, ?, ?, ?)`,
       ).bind(c.ws, id(r, 'id'), id(r, 'projectId'), str(r, 'aiName', { max: MAX_NAME_LENGTH, required: true }), instant(r, 'startedAt', false),
         str(r, 'note', { max: MAX_FULL_NOTE_LENGTH, required: true, keepSpace: true }), instant(r, 'sentAt'), instant(r, 'createdAt'), instant(r, 'updatedAt')));
+    } else if (k === 'aiProposals') {
+      const type = cleanType(r.type);
+      if (!type) throw badRequest('A proposed project in the import has an unknown type.');
+      statements.push(db.prepare(
+        `INSERT INTO ai_proposals (workspace_id, id, ai_name, connection_id, name, type, description, note, sent_at, created_at, updated_at)
+         VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(c.ws, id(r, 'id'), str(r, 'aiName', { max: MAX_NAME_LENGTH, required: true }), str(r, 'name', { max: 120, required: true }), type,
+        str(r, 'description', { max: MAX_DESCRIPTION_LENGTH, allowEmpty: true }) || null, str(r, 'note', { max: MAX_FULL_NOTE_LENGTH, required: true, keepSpace: true }),
+        instant(r, 'sentAt'), instant(r, 'createdAt'), instant(r, 'updatedAt')));
     } else if (k === 'assets') {
       // Recorded as pending; the page uploads the original and a fresh thumbnail next.
       const assetId = id(r, 'id')!;

@@ -193,7 +193,7 @@ function NewKey({ onReport, onDone }: { onReport: (r: AiAccessReport) => void; o
         <h3 ref={done} tabIndex={-1} className="step-heading">Finish on your computer</h3>
         <p>For Claude Code, run this once in a terminal on the computer where you use it:</p>
         <CopyField id="ai-command" label="Command for Claude Code" value={`claude mcp add --transport http --scope user story-architect-studio ${address} --header "Authorization: Bearer ${key}"`} />
-        <p>Then open a new Claude Code session and say <strong>“Start Studio Session”</strong>. The first time in a chat, it asks for the project's name or ID. When you finish, say <strong>“End Studio Session”</strong>.</p>
+        <p>Then open a new Claude Code session and say <strong>“Start Studio Session”</strong>. The first time in a chat, it asks for the project's name or ID. When you finish, say <strong>“End Studio Session”</strong>. For work that is not in the studio yet, say <strong>“Start Studio Project”</strong>.</p>
         <details>
           <summary>Another tool</summary>
           <div className="stack">

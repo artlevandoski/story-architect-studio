@@ -148,7 +148,7 @@ export function id(body: Row, key: string, required = true): string | undefined 
   return v;
 }
 /** A project type from a request: a built-in type or a custom name. Undefined when not sent. */
-function projectType(body: Row): string | undefined {
+export function projectType(body: Row): string | undefined {
   if (body.type === undefined || body.type === null) return undefined;
   const t = cleanType(body.type);
   if (!t) throw badRequest(`type must be 1 to ${MAX_TYPE_LENGTH} characters.`);
@@ -457,6 +457,14 @@ on('GET', '/projects', async (c) => {
   return json(results.map(toProject));
 });
 
+/** A new project with nothing in it yet. */
+export const blankProject = (pid: string, name: string, type: string, state: Project['state'], t: string): Project => ({
+  id: pid, name, type, color: typeColor(type), state, favorite: false, lastAction: null, nextAction: null, nextSteps: null, standing: null, createdAt: t, updatedAt: t, revision: 1,
+  coverItemId: null, coverAssetId: null, logoItemId: null, logoAssetId: null,
+  description: null, githubUrl: null, websiteUrl: null,
+  templateKey: null, sessionStartedAt: null,
+});
+
 on('POST', '/projects', (c) => write(c, 'project.create', async () => {
   const pid = id(c.body, 'id')!;
   const name = str(c.body, 'name', { max: 120, required: true })!;
@@ -469,12 +477,7 @@ on('POST', '/projects', (c) => write(c, 'project.create', async () => {
   const nextAction = str(c.body, 'nextAction', { max: MAX_NEXT_ACTION_LENGTH, allowEmpty: true }) || template?.nextAction || null;
   const t = now();
   const db = c.env.DB;
-  const project: Project = {
-    id: pid, name, type, color, state, favorite: false, lastAction: null, nextAction, nextSteps: null, standing: null, createdAt: t, updatedAt: t, revision: 1,
-    coverItemId: null, coverAssetId: null, logoItemId: null, logoAssetId: null,
-    description: null, githubUrl: null, websiteUrl: null,
-    templateKey: template?.key ?? null, sessionStartedAt: null,
-  };
+  const project: Project = { ...blankProject(pid, name, type, state, t), nextAction, templateKey: template?.key ?? null };
   const statements = [db.prepare(
     `INSERT INTO projects (workspace_id, id, name, type, color, state, next_action, template_key, template_version, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
