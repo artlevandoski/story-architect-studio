@@ -2,6 +2,8 @@
 
 Run the studio on your own server, with everything it keeps in one folder. No Cloudflare account is needed.
 
+This guide is about running it. For everyday use, see [USER_GUIDE.md](USER_GUIDE.md).
+
 > **Early release.** The image is public at `ghcr.io/artlevandoski/story-architect-studio`. Installing, updating and restoring have been tested on one Unraid server. Docker Compose and ARM devices have not been tested yet. Keep another copy of anything important.
 
 ## What you need
@@ -160,6 +162,22 @@ A chat that was open before you connected does not know the studio yet: quit Cla
 You can work on several projects at once, each in its own Claude Code session. **Disconnect** in Settings stops a connection at once. Backups leave connections out, so after a restore, connect again. What the AI reads goes to the company behind it.
 
 Open the studio over HTTPS, or only on a home network you trust, when you create and use a connection: over plain HTTP the key can be read by others on the same network.
+
+## Connect the Claude app
+
+The Claude app connects from the internet, not from your own computer. Your studio must therefore be reachable from the internet over HTTPS. An address that only works at home or inside Tailscale is enough for Claude Code, but not for the app. A second sign-in page in front of the studio also blocks it.
+
+1. Open the studio at its internet address. Under **Settings → AI connections**, tick **Allow AI connections**. If it says you opened another address, press **Use** with the address you are on.
+2. In Claude, open **Customize → Connectors**, then add a custom connector.
+3. Name it "Story Architect Studio" and enter your studio's address with `/mcp` at the end, for example `https://studio.example.com/mcp`. If it asks how to sign in, choose automatic registration.
+4. Press **Connect**. Your studio opens. Sign in if it asks, check that the approval goes to `claude.ai`, choose what Claude can read and press **Allow**.
+5. In a chat, press **+**, then **Connectors**, and switch the studio on. Say "Start Studio Session".
+
+If you use Claude Code with the same Claude account, the connector can appear there too, so you may not need a separate key.
+
+ChatGPT and Gemini have not been tried yet. With those, use **Copy update for AI** and **Add AI note**.
+
+[USER_GUIDE.md](USER_GUIDE.md#working-with-an-ai) explains how to work with a connected AI.
 
 ## Reaching it away from home
 

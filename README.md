@@ -16,10 +16,12 @@ artwork, notes and tasks together, and pick up right where you left off.
 - **Where you left off**: your last action and next action wait at the top of every project.
 - **Calendar**: events, repeats and reminders, with calendar file (ICS) import and export.
 - **Artwork versions**: replace a picture and keep every earlier one.
+- **Works with your AI, if you want it**: a connected AI such as Claude reads where a project stands and sends back a note.
+  Nothing changes until you review it.
 - **Your data stays yours**: one folder on your server, nightly backups to another, a 30-day Trash, and everything exports to a ZIP you can read.
 
-It has one owner, protected by a password. There are no accounts to create elsewhere, no ads and no tracking. The optional
-AI Workspace only prepares text for you to copy; it never contacts an AI service.
+It has one owner, protected by a password. There are no accounts to create elsewhere, no ads and no tracking. The studio
+never contacts an AI service by itself, and AI connections are off until you turn them on.
 
 | | |
 | --- | --- |
@@ -46,6 +48,11 @@ docker run -d --name story-architect-studio --restart unless-stopped \
 
 Open `http://<your server>:8484` and set your name and password **within an hour**. If you miss that, restart the container.
 There is also a [docker-compose.yml](docker-compose.yml).
+
+## Learn to use it
+
+- [USER_GUIDE.md](USER_GUIDE.md): your first project, a normal day, working with an AI, and what to do when something is not right.
+- [Project folders](project-folders/README.md): an optional folder template for your files. The studio works fully without it.
 
 ## Before you rely on it
 
