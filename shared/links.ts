@@ -12,8 +12,6 @@ const PROVIDERS: [string, string][] = [
   ['figma.com', 'Figma'], ['youtube.com', 'YouTube'], ['youtu.be', 'YouTube'],
 ];
 
-/** Providers whose links are saved AI conversations, gathered by the AI Workspace. */
-export const CONVERSATION_PROVIDERS = new Set(['ChatGPT', 'Claude']);
 
 export const MAX_URL_LENGTH = 2048;
 

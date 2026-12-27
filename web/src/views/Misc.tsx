@@ -77,7 +77,7 @@ export function MoreView({ inboxCount }: { inboxCount: number }) {
     { to: '/search', label: 'Search', icon: 'search' },
     { to: '/inbox', label: `Idea inbox${inboxCount ? ` (${inboxCount})` : ''}`, icon: 'inbox' },
     { to: '/tasks', label: 'All tasks', icon: 'tasks' },
-    ...(ai ? [{ to: '/ai', label: 'AI Workspace', icon: 'ai' }] : []),
+    ...(ai ? [{ to: '/ai', label: 'AI', icon: 'ai' }] : []),
     { to: '/settings', label: 'Settings', icon: 'settings' },
     { to: '/trash', label: 'Trash', icon: 'trash' },
   ];
@@ -132,9 +132,9 @@ export function SettingsView() {
       <section className="card stack">
         <h2>AI features</h2>
         <label className="check">
-          <input type="checkbox" checked={ai} onChange={(e) => setAiVisible(e.target.checked)} /> Show the AI Workspace on this device
+          <input type="checkbox" checked={ai} onChange={(e) => setAiVisible(e.target.checked)} /> Show the AI page and <strong>Brief an AI</strong> on this device
         </label>
-        <p className="muted small">The AI Workspace only prepares text for you to copy. It never calls a model. Hiding it leaves everything else unchanged.</p>
+        <p className="muted small">The studio never contacts an AI itself: you copy a brief, or an AI you connected asks for one. Hiding these leaves connections and everything else unchanged.</p>
       </section>
       <YourData />
       <PrototypeImport />

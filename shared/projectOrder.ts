@@ -1,6 +1,6 @@
-// How the Projects page groups and orders projects: Favorite, Active, On hold
-// and Completed sections, each in the chosen order.
-import type { Project } from './types';
+// How the Projects page groups and orders projects: Favorites, then one
+// section per status, each in the chosen order. Or all of them, A to Z.
+import type { Project, ProjectState } from './types';
 
 export type ProjectSort = 'recent' | 'name';
 export const PROJECT_SORTS: { value: ProjectSort; label: string }[] = [
@@ -20,19 +20,26 @@ export function sortProjects(list: Project[], sort: ProjectSort): Project[] {
     || a.id.localeCompare(b.id));
 }
 
-export type SectionKey = 'favorite' | 'active' | 'on_hold' | 'completed';
+/** Every project from A to Z, favorites in their alphabetical place too. */
+export function allProjects(list: Project[]): Project[] {
+  return [...list].sort((a, b) => byName.compare(a.name, b.name) || lastUsed(b).localeCompare(lastUsed(a)) || a.id.localeCompare(b.id));
+}
+
+export type SectionKey = 'favorite' | ProjectState;
 export interface ProjectSection { key: SectionKey; label: string; projects: Project[] }
 
 const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: 'favorite', label: 'Favorite projects' },
   { key: 'active', label: 'Active projects' },
-  { key: 'on_hold', label: 'On hold projects' },
-  { key: 'completed', label: 'Completed projects' },
+  { key: 'planning', label: 'Planning' },
+  { key: 'waiting', label: 'Waiting' },
+  { key: 'idea', label: 'Idea' },
+  { key: 'on_hold', label: 'On hold' },
+  { key: 'completed', label: 'Completed' },
 ];
 
-/** Each project belongs to one section: a favorite to Favorites whatever its status; ideas, planned and waiting ones to Active. */
-export const sectionOf = (p: Project): SectionKey =>
-  p.favorite ? 'favorite' : p.state === 'on_hold' || p.state === 'completed' ? p.state : 'active';
+/** Each project belongs to one section: a favorite to Favorites whatever its status, any other to its status. */
+export const sectionOf = (p: Project): SectionKey => (p.favorite ? 'favorite' : p.state);
 
 /** The sections that have projects, in order, each sorted. */
 export function projectSections(list: Project[], sort: ProjectSort): ProjectSection[] {

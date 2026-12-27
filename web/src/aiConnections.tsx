@@ -12,6 +12,13 @@ import type { AiAccessReport, AiConnection, AiConnectRequest, Project } from '..
 const problemOf = (e: unknown) => (e instanceof Error ? e.message : 'That did not work. Try again.');
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
+/** One line on what a connection may do and when it last did. */
+export function connectionLine(c: AiConnection, projects: Project[]): string {
+  const names = c.projects?.flatMap((id) => projects.find((p) => p.id === id)?.name ?? []);
+  const reads = !names ? 'All projects' : names.length ? names.join(', ') : 'No current project';
+  return `${reads} · ${c.canSend ? 'reads and sends notes' : 'reads only'} · ${c.usedAt ? `last used ${day(c.usedAt)}` : 'not used yet'}`;
+}
+
 /** The connections, or undefined while loading and in editions without them. Never kept on the device. */
 export function useAiAccess() {
   const { session, version } = useStudio();
@@ -87,11 +94,23 @@ function ConnectionCard() {
     if (!await confirm.ask(`Disconnect “${c.name}”? It can no longer read your studio. Notes it already sent stay.`)) return;
     if (await send(`/connections/${c.id}/remove`, {}, 'Disconnected')) heading.current?.focus();
   };
-  const reads = (c: AiConnection) => {
-    if (!c.projects) return 'All projects';
-    const names = c.projects.flatMap((id) => projects.data?.find((p) => p.id === id)?.name ?? []);
-    return names.length ? names.join(', ') : 'No current project';
-  };
+  // Arriving from the AI page (/settings#ai-connections): bring the card into view,
+  // again once the cards above have finished loading and moved it.
+  const loaded = !!data;
+  useEffect(() => {
+    if (!loaded || location.hash !== '#ai-connections') return;
+    const go = () => {
+      const el = heading.current?.parentElement;
+      if (!el) return;
+      const bar = document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0;
+      el.style.scrollMarginTop = `${Math.ceil(bar) + 16}px`;
+      el.scrollIntoView({ block: 'start' });
+    };
+    heading.current?.focus({ preventScroll: true });
+    go();
+    const later = setTimeout(go, 600);
+    return () => clearTimeout(later);
+  }, [loaded]);
 
   return (
     <section className="card stack" aria-labelledby="ai-connections-h" id="ai-connections">
@@ -115,7 +134,7 @@ function ConnectionCard() {
                 <li key={c.id}>
                   <p className="backup-file">
                     <strong>{c.name}</strong>
-                    <span className="muted small">{reads(c)} · {c.canSend ? 'reads and sends notes' : 'reads only'} · {c.usedAt ? `last used ${day(c.usedAt)}` : 'not used yet'}</span>
+                    <span className="muted small">{connectionLine(c, projects.data ?? [])}</span>
                   </p>
                   <button type="button" className="btn small" disabled={busy} onClick={() => setEditing(c)} aria-label={`Change what ${c.name} can do`}>Change</button>
                   <button type="button" className="btn small danger" disabled={busy} onClick={() => void remove(c)} aria-label={`Disconnect ${c.name}`}>Disconnect</button>

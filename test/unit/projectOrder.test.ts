@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectSections, resumeProject, sortProjects } from '../../shared/projectOrder';
+import { allProjects, projectSections, resumeProject, sortProjects } from '../../shared/projectOrder';
 import { artworkFileName } from '../../shared/exportFormat';
 import type { Project } from '../../shared/types';
 
@@ -24,10 +24,14 @@ const names = (l: Project[]) => l.map((x) => x.name);
 describe('projects page order', () => {
   const grouped = (l: Project[], sort: 'recent' | 'name' = 'recent') => projectSections(l, sort).map((x) => [x.key, names(x.projects)]);
   it('puts each project in one section, favorites first whatever their status', () => {
-    const more = [...list, p('8', 'Egg', { state: 'on_hold' }), p('9', 'Fig', { state: 'on_hold', favorite: true }), p('10', 'Grape', { state: 'waiting' })];
+    const more = [...list, p('8', 'Egg', { state: 'on_hold' }), p('9', 'Fig', { state: 'on_hold', favorite: true }), p('10', 'Grape', { state: 'waiting' }),
+      p('11', 'Hazel', { state: 'idea' }), p('12', 'Iris', { state: 'planning' }), p('13', 'Jam', { state: 'idea', favorite: true })];
     expect(grouped(more, 'name')).toEqual([
-      ['favorite', ['Avocado', 'cherry', 'Fig']],
-      ['active', ['Apple', 'banana', 'Chapter 9', 'Chapter 10', 'Grape']],
+      ['favorite', ['Avocado', 'cherry', 'Fig', 'Jam']],
+      ['active', ['Apple', 'banana', 'Chapter 9', 'Chapter 10']],
+      ['planning', ['Iris']],
+      ['waiting', ['Grape']],
+      ['idea', ['Hazel']],
       ['on_hold', ['Egg']],
       ['completed', ['Date']],
     ]);
@@ -39,6 +43,9 @@ describe('projects page order', () => {
   it('sorts A to Z ignoring case and reading numbers as numbers, favorites still first', () => {
     expect(names(sortProjects(list.filter((x) => x.state !== 'completed'), 'name')))
       .toEqual(['cherry', 'Apple', 'banana', 'Chapter 9', 'Chapter 10']);
+  });
+  it('lists every project A to Z, favorites and completed ones in their place', () => {
+    expect(names(allProjects(list))).toEqual(['Apple', 'Avocado', 'banana', 'Chapter 9', 'Chapter 10', 'cherry', 'Date']);
   });
   it('resumes the unfinished project used most recently, favorite or not', () => {
     expect(resumeProject(list)?.name).toBe('banana');

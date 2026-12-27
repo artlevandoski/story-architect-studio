@@ -79,7 +79,7 @@ const NAV = [
   { to: '/tasks', label: 'Tasks', icon: 'tasks' },
   { to: '/inbox', label: 'Inbox', icon: 'inbox' },
   { to: '/calendar', label: 'Calendar', icon: 'calendar' },
-  { to: '/ai', label: 'AI Workspace', icon: 'ai' },
+  { to: '/ai', label: 'AI', icon: 'ai' },
   { to: '/settings', label: 'Settings', icon: 'settings' },
   { to: '/trash', label: 'Trash', icon: 'trash' },
 ];

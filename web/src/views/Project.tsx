@@ -82,7 +82,9 @@ export function ProjectView({ id }: { id: string }) {
 
   const copyUpdate = async () => {
     const text = buildBrief({ detail: { ...detail.data!, lastSession, questions }, since: null, today, ending: 'paste' });
-    toast(await copyText(text) ? 'Brief copied. Paste it into your AI chat to start work.' : 'Could not copy. Use the AI Workspace to select the text instead.');
+    const more = `/ai?project=${id}`;
+    if (await copyText(text)) toast('Brief copied. Paste it into your AI chat to start work.', { label: 'Add notes or links', run: () => navigate(more) });
+    else toast('Could not copy. Select the text on the AI page instead.', { label: 'Open the AI page', run: () => navigate(more) });
   };
   return (
     <div className="page">

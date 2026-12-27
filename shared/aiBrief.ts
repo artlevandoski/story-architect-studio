@@ -1,9 +1,9 @@
 // The project update an AI reads at the start of a session, or the owner copies
 // into a chat. Built from data already loaded: nothing here contacts an AI.
-import { redactLocalPaths } from './handoff';
+import { redactLocalPaths } from './localPaths';
 import { listLines, splitNextAction } from './nextAction';
 import { workDay } from './journal';
-import type { ProjectDetail, Question } from './types';
+import type { Item, ProjectDetail, Question } from './types';
 
 /** The block a note has to start with. shared/aiNote.ts reads it. */
 export const noteTemplate = (projectName: string, projectId: string, today: string) => `## Studio summary
@@ -63,6 +63,8 @@ export interface BriefInput {
   zone?: string;
   /** How the note goes back: a connected AI calls a tool, otherwise the owner pastes it. */
   ending: 'tool' | 'paste';
+  /** Notes and links the owner ticked for this one brief. Never added by themselves. */
+  chosen?: Item[];
 }
 
 const LIMIT = 40;
@@ -71,7 +73,7 @@ const line = (t: string, max = 600) => {
   return one.length > max ? one.slice(0, max - 2) + ' …' : one;
 };
 
-export function buildBrief({ detail, since, today, zone, ending }: BriefInput): string {
+export function buildBrief({ detail, since, today, zone, ending, chosen = [] }: BriefInput): string {
   const { project } = detail;
   const out: string[] = [];
   const isNew = (at: string | null | undefined) => !!since && !!at && at > since;
@@ -124,6 +126,12 @@ export function buildBrief({ detail, since, today, zone, ending }: BriefInput): 
       ...listLines(s.body).map((l) => `- ${line(l, 3000)}`), ...(s.blockers ? [`- Blocked by: ${line(s.blockers)}`] : []), ...(s.commit ? [`- Commit: ${line(s.commit)}`] : []),
     ], `${workDay(s, zone)}, by ${s.aiName || s.authorName}.`);
   }
+
+  // Picked one by one, so all of them go in, notes in full.
+  const notes = chosen.filter((i) => i.kind === 'note');
+  if (notes.length) out.push('## Notes from the owner', '', ...notes.flatMap((n) => [`### ${line(n.title)}`, '', n.body.trim() || '(empty note)', '']));
+  const links = chosen.filter((i) => i.kind === 'link' && i.link);
+  if (links.length) out.push('## Links from the owner', '', ...links.map((l) => `- ${line(l.title)} (${l.link!.provider}): ${l.link!.url}${l.body ? `\n  ${line(l.body)}` : ''}`), '');
 
   // The project's own text ends here; local folders in it stay private.
   const body = redactLocalPaths(out.join('\n'));

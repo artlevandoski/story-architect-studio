@@ -1,10 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+// The AI page: what waits for the owner, how to start work with an AI, and which
+// AIs are connected. The studio never contacts an AI itself.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { connectionLine, useAiAccess } from '../aiConnections';
+import { AiProposals } from '../aiProposals';
+import { AiSessions, ReviewDialog, useAiSessions } from '../aiSessions';
 import { useResource, useStudio } from '../data';
-import { latestSession } from '../../../shared/journal';
+import { copyText } from '../device';
+import { AddNote } from '../noteForm';
 import { Link, useRoute } from '../router';
-import { Empty, ErrorRetry, Icon, Loading } from '../ui';
-import { HANDOFF_FORMATS, HANDOFF_FORMAT_LABELS, buildHandoff, handoffLinks, type HandoffFormat } from '../../../shared/handoff';
-import type { Project, ProjectDetail } from '../../../shared/types';
+import { Dialog, Empty, ErrorRetry, Icon, Loading } from '../ui';
+import { buildBrief } from '../../../shared/aiBrief';
+import { environmentOf } from '../../../shared/health';
+import { latestSession } from '../../../shared/journal';
+import { allProjects, resumeProject } from '../../../shared/projectOrder';
+import type { AiProposal, AiSession, Item, Project, ProjectDetail } from '../../../shared/types';
 
 // ---------- showing or hiding AI ----------
 
@@ -27,130 +36,216 @@ export function setAiVisible(on: boolean) {
   dispatchEvent(new Event(AI_EVENT));
 }
 
-// ---------- AI Workspace ----------
+// ---------- the AI page ----------
+
+const CONNECTIONS = '/settings#ai-connections';
+type Access = ReturnType<typeof useAiAccess>;
 
 export function AiView() {
-  const { search, navigate } = useRoute();
+  const { session } = useStudio();
   const visible = useAiVisible();
   const projects = useResource<Project[]>('/projects');
-  const list = projects.data ?? [];
-  const projectId = search.get('project') ?? list[0]?.id ?? '';
+  const access = useAiAccess();
+  // Only the self-hosted edition can have connected AIs.
+  const canConnect = environmentOf(session) === 'self-hosted';
 
   if (!visible) {
     return (
       <div className="page">
-        <h1>AI Workspace</h1>
-        <Empty>The AI Workspace is hidden on this device. Turn it back on in <Link to="/settings">Settings</Link>.</Empty>
+        <h1>AI</h1>
+        <Empty>The AI page is hidden on this device. Turn it back on in <Link to="/settings">Settings</Link>.</Empty>
       </div>
     );
   }
   return (
-    <div className="page">
-      <h1>AI Workspace</h1>
-      <p className="muted">Build a handoff for Claude, ChatGPT or a coding agent from what you already saved: the next action, where things stand, open tasks and questions, approved decisions, notes you choose and saved conversation links. Nothing is sent anywhere; you review and copy it yourself.</p>
-      {projects.error ? <ErrorRetry error={projects.error} onRetry={projects.reload} what="projects" /> : !projects.data ? <Loading /> :
-        list.length === 0 ? <Empty><p>Create a project first.</p><Link to="/projects?new=1" className="btn primary">New project</Link></Empty> : (
+    <div className="page ai-page">
+      <h1>AI</h1>
+      <p className="muted">Start work with an AI on a project, and review what comes back. Nothing changes in the studio until you add it.</p>
+      <Waiting projects={projects.data ?? []} />
+      {projects.error ? <ErrorRetry error={projects.error} onRetry={projects.reload} what="projects" /> : !projects.data ? <Loading />
+        : <StartWork projects={projects.data} access={canConnect ? access : null} />}
+      {canConnect && <Connected access={access} projects={projects.data ?? []} />}
+    </div>
+  );
+}
+
+function Waiting({ projects }: { projects: Project[] }) {
+  const sessions = useAiSessions();
+  const proposals = useResource<AiProposal[]>('/ai-proposals').data ?? [];
+  const [reviewing, setReviewing] = useState<AiSession | null>(null);
+  const nothing = !proposals.length && !sessions.some((s) => s.status === 'waiting');
+  return (
+    <section className="card stack" aria-labelledby="ai-waiting">
+      <h2 id="ai-waiting">Waiting for you</h2>
+      {nothing && <p className="muted small">Nothing to review. Notes and new projects from a connected AI appear here and on the Dashboard.</p>}
+      <AiProposals />
+      <AiSessions sessions={sessions} onReview={setReviewing} named />
+      <ReviewDialog session={reviewing} projects={projects} onClose={() => setReviewing(null)} />
+    </section>
+  );
+}
+
+function StartWork({ projects, access }: { projects: Project[]; access: Access | null }) {
+  const { search, navigate } = useRoute();
+  const list = useMemo(() => allProjects(projects), [projects]);
+  const asked = search.get('project');
+  const project = list.find((p) => p.id === asked) ?? resumeProject(list) ?? list[0];
+  return (
+    <section className="card stack" aria-labelledby="ai-start">
+      <h2 id="ai-start">Start work</h2>
+      {!project ? <Empty><p>Create a project first.</p><Link to="/projects?new=1" className="btn primary">New project</Link></Empty> : (
+        <>
+          <label className="field">Project
+            <select value={project.id} onChange={(e) => navigate(`/ai?project=${e.target.value}`, { replace: true })}>
+              {list.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <div className="ai-ways">
+            {access && <WithConnected project={project} access={access} />}
+            <WithAny key={project.id} project={project} />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Phrase({ text }: { text: string }) {
+  const { toast } = useStudio();
+  return (
+    <div className="row tight wrap">
+      <p className="ai-phrase"><strong>{text}</strong></p>
+      <button type="button" className="btn" aria-label={`Copy “${text}”`}
+        onClick={async () => toast(await copyText(text) ? 'Copied. Paste it into the chat.' : 'Could not copy. Type it into the chat.')}>Copy</button>
+    </div>
+  );
+}
+
+function WithConnected({ project, access: { data, error, reload } }: { project: Project; access: Access }) {
+  const able = data?.enabled ? data.connections.filter((c) => c.canSend) : [];
+  const here = able.filter((c) => !c.projects || c.projects.includes(project.id));
+  return (
+    <div className="stack">
+      <h3>With a connected AI</h3>
+      {!data ? (error ? <ErrorRetry error={error} onRetry={reload} what="the AI connections" /> : <Loading />)
+        : !data.enabled && data.connections.length ? (
+          <p>AI connections are turned off. <Link to={CONNECTIONS}>Turn them on in Settings</Link>.</p>
+        ) : !able.length ? (
+          <p>No AI is connected for sessions. Once one is, it reads the project and sends its note by itself. <Link to={CONNECTIONS}>Connect an AI in Settings</Link>.</p>
+        ) : !here.length ? (
+          <p>No connected AI may work on {project.name}. <Link to={CONNECTIONS}>Change what it can read in Settings</Link>.</p>
+        ) : (
           <>
-            <label className="field inline">Project
-              <select value={projectId} onChange={(e) => navigate(`/ai?project=${e.target.value}`, { replace: true })}>
-                {list.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            {projectId && <Handoff key={projectId} projectId={projectId} />}
+            <p>Say this in a chat with {here.map((c) => c.name).join(' or ')}:</p>
+            <Phrase text={`Start Studio Session on ${project.name}`} />
+            <p>When you finish, say <strong>End Studio Session</strong>. Its note then waits for you at the top of this page.</p>
+            <p className="muted small">For work that is not in the studio yet, say <strong>Start Studio Project</strong>.</p>
           </>
         )}
     </div>
   );
 }
 
-function Handoff({ projectId }: { projectId: string }) {
-  const detail = useResource<ProjectDetail>(`/projects/${projectId}`);
-  const { toast } = useStudio();
-  const [format, setFormat] = useState<HandoffFormat>('markdown');
-  const [notes, setNotes] = useState<string[]>([]);
-  const [includePrivateLinks, setPrivate] = useState(false);
-  const [includeOtherLinks, setOther] = useState(false);
-  const [text, setText] = useState('');
-  const [edited, setEdited] = useState(false);
+function WithAny({ project }: { project: Project }) {
+  const detail = useResource<ProjectDetail>(`/projects/${project.id}`);
+  const { toast, today } = useStudio();
+  const [chosen, setChosen] = useState<string[]>([]);
+  // The owner's own version of the brief, once they changed it.
+  const [edited, setEdited] = useState<string | null>(null);
+  const [pasting, setPasting] = useState(false);
+  const reading = useRef<HTMLDetailsElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
 
   const generated = useMemo(() => {
-    if (!detail.data) return '';
     const d = detail.data;
-    return buildHandoff({
-      project: d.project, latestSession: d.lastSession ?? latestSession(d.journal),
-      openTasks: d.tasks.filter((t) => !t.completedAt), items: d.items, questions: d.questions ?? [], selectedNoteIds: notes,
-      includePrivateLinks, includeOtherLinks,
-    }, format);
-  }, [detail.data, format, notes, includePrivateLinks, includeOtherLinks]);
+    if (!d) return '';
+    return buildBrief({
+      detail: { ...d, lastSession: d.lastSession ?? latestSession(d.journal), questions: d.questions ?? [] },
+      since: null, today, ending: 'paste', chosen: d.items.filter((i) => chosen.includes(i.id)),
+    });
+  }, [detail.data, chosen, today]);
 
-  // Follow the options until the user edits the preview; never overwrite their edits silently.
-  useEffect(() => { if (!edited) setText(generated); }, [generated, edited]);
-
-  if (detail.error) return <ErrorRetry error={detail.error} onRetry={detail.reload} what="the project" />;
-  if (!detail.data) return <Loading />;
-  const d = detail.data;
-  const noteItems = d.items.filter((i) => i.kind === 'note');
-  const included = handoffLinks({ items: d.items, includePrivateLinks, includeOtherLinks });
-  const privateCount = d.items.filter((i) => i.kind === 'link' && i.link?.private).length;
-  const fileName = format === 'claude' ? 'CLAUDE.md' : format === 'agents' ? 'AGENTS.md' : format === 'text' ? 'handoff.txt' : 'handoff.md';
-
+  const items = detail.data?.items ?? [];
+  const notes = items.filter((i) => i.kind === 'note');
+  const links = items.filter((i) => i.kind === 'link' && i.link);
+  const count = [...notes, ...links].filter((i) => chosen.includes(i.id)).length;
+  const text = edited ?? generated;
+  const tick = (i: Item) => (
+    <label key={i.id} className="check">
+      <input type="checkbox" checked={chosen.includes(i.id)} disabled={edited !== null}
+        onChange={(e) => setChosen((s) => e.target.checked ? [...s, i.id] : s.filter((x) => x !== i.id))} />
+      <span>{i.title}{i.link && <span className="muted small"> · {i.link.provider}{i.link.private ? ' · Private' : ''}</span>}</span>
+    </label>
+  );
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast('Copied');
-    } catch {
-      const ta = document.getElementById('handoff-text') as HTMLTextAreaElement | null;
-      ta?.select();
-      toast('Select all and copy manually');
-    }
-  };
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (await copyText(text)) { toast('Brief copied. Paste it into your AI chat to start work.'); return; }
+    if (reading.current) reading.current.open = true;
+    area.current?.select();
+    toast('Could not copy. The text is selected: copy it from there.');
   };
 
   return (
-    <div className="ai-grid">
-      <section className="card stack" aria-labelledby="ai-opts">
-        <h2 id="ai-opts">What to include</h2>
-        <div className="segmented wrap" role="group" aria-label="Format">
-          {HANDOFF_FORMATS.map((f) => <button key={f} type="button" aria-pressed={format === f} onClick={() => setFormat(f)}>{HANDOFF_FORMAT_LABELS[f]}</button>)}
-        </div>
-        <p className="small muted">Always included: the next action, last session, where things stand, open tasks with their details, open questions and approved decisions.</p>
-        <fieldset className="field">
-          <legend>Notes</legend>
-          {noteItems.length === 0 ? <p className="muted small">No notes in this project.</p> : noteItems.map((n) => (
-            <label key={n.id} className="check">
-              <input type="checkbox" checked={notes.includes(n.id)} onChange={(e) => setNotes((s) => e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id))} /> {n.title}
-            </label>
-          ))}
-        </fieldset>
-        <fieldset className="field">
-          <legend>Links</legend>
-          <p className="muted small">Saved ChatGPT and Claude conversations are included. {included.length} {included.length === 1 ? 'link' : 'links'} will be included.</p>
-          <label className="check"><input type="checkbox" checked={includeOtherLinks} onChange={(e) => setOther(e.target.checked)} /> Include other saved web links</label>
-          <label className="check"><input type="checkbox" checked={includePrivateLinks} onChange={(e) => setPrivate(e.target.checked)} /> Include private links{privateCount ? ` (${privateCount})` : ''}</label>
-        </fieldset>
-        <p className="small muted">Artwork, attachments and local file paths are always left out.</p>
-      </section>
-      <section className="card stack" aria-labelledby="ai-preview">
-        <div className="row"><h2 id="ai-preview">Preview</h2>{edited && <span className="pill">Edited</span>}</div>
-        <label className="sr-only" htmlFor="handoff-text">Handoff text (editable)</label>
-        <textarea id="handoff-text" className="handoff" value={text} rows={22} onChange={(e) => { setText(e.target.value); setEdited(true); }} spellCheck />
-        {edited && (
-          <p className="small muted">You edited the preview, so option changes no longer update it.{' '}
-            <button type="button" className="btn small" onClick={() => { setEdited(false); setText(generated); }}>Discard edits and regenerate</button>
-          </p>
-        )}
-        <div className="row end wrap">
-          <button type="button" className="btn" onClick={download}><Icon name="down" size={16} /> Save as {fileName}</button>
-          <button type="button" className="btn primary" onClick={copy}>Copy {HANDOFF_FORMAT_LABELS[format]}</button>
-        </div>
-      </section>
+    <div className="stack">
+      <h3>With any other AI</h3>
+      {detail.error ? <ErrorRetry error={detail.error} onRetry={detail.reload} what="the project" /> : !detail.data ? <Loading /> : (
+        <>
+          <ol>
+            <li>Copy the brief and paste it into the chat. It says where {project.name} stands.</li>
+            <li>When you finish, ask: “Write the session note now, in the format from the brief.”</li>
+            <li>Copy the answer and paste it here.</li>
+          </ol>
+          <div className="row tight wrap">
+            <button type="button" className="btn primary" onClick={() => void copy()}><Icon name="ai" size={16} /> Copy brief</button>
+            <button type="button" className="btn" onClick={() => setPasting(true)}><Icon name="note" size={16} /> Paste an AI note</button>
+            {edited !== null && <span className="pill">Edited</span>}
+          </div>
+          <details>
+            <summary>Choose notes and links{count ? ` (${count} added)` : ''}</summary>
+            <div className="stack">
+              <p className="muted small">The brief leaves these out unless you tick them. Artwork and local file paths always stay out.</p>
+              {edited !== null && <p className="small">You edited the brief. Discard your edits below to change this.</p>}
+              {!notes.length && !links.length && <p className="muted small">This project has no notes or links yet.</p>}
+              {notes.length > 0 && <fieldset className="field"><legend>Notes</legend>{notes.map(tick)}</fieldset>}
+              {links.length > 0 && <fieldset className="field"><legend>Links</legend>{links.map(tick)}</fieldset>}
+            </div>
+          </details>
+          <details ref={reading}>
+            <summary>Read or edit the brief</summary>
+            <div className="stack">
+              <label className="sr-only" htmlFor="brief-text">Brief for {project.name}</label>
+              <textarea id="brief-text" ref={area} className="brief-text" value={text} rows={22} onChange={(e) => setEdited(e.target.value)} spellCheck />
+              {edited !== null && <div><button type="button" className="btn small" onClick={() => { setEdited(null); area.current?.focus(); }}>Discard my edits</button></div>}
+            </div>
+          </details>
+          <Dialog open={pasting} title={`AI note for ${project.name}`} wide onClose={() => setPasting(false)}>
+            <AddNote project={project} shown onChecking={ignore} onDone={() => setPasting(false)} />
+          </Dialog>
+        </>
+      )}
     </div>
+  );
+}
+const ignore = () => {};
+
+function Connected({ access: { data, error, reload }, projects }: { access: Access; projects: Project[] }) {
+  return (
+    <section className="card stack" aria-labelledby="ai-connected">
+      <h2 id="ai-connected">Connected AIs</h2>
+      {!data ? (error ? <ErrorRetry error={error} onRetry={reload} what="the AI connections" /> : <Loading />) : (
+        <>
+          {!data.connections.length ? <p className="muted small">None yet. A connected AI reads a project when you start a session, and cannot change anything itself.</p> : (
+            <>
+              {!data.enabled && <p className="small">AI connections are turned off, so these are paused.</p>}
+              <ul className="backup-list">
+                {data.connections.map((c) => (
+                  <li key={c.id}><p className="backup-file"><strong>{c.name}</strong><span className="muted small">{connectionLine(c, projects)}</span></p></li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div><Link to={CONNECTIONS} className="btn">{data.connections.length ? 'Manage in Settings' : 'Connect an AI in Settings'}</Link></div>
+        </>
+      )}
+    </section>
   );
 }

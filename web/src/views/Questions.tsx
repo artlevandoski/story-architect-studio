@@ -63,7 +63,7 @@ export function QuestionsTab({ project, questions }: { project: Project; questio
   return (
     <>
       <div className="row"><h2>Questions</h2><button type="button" className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" /> Question</button></div>
-      {questions.length === 0 ? <Empty>No questions yet. Keep what only you can settle here, so it is not forgotten. Open questions go into AI handoffs.</Empty> :
+      {questions.length === 0 ? <Empty>No questions yet. Keep what only you can settle here, so it is not forgotten. Open questions go into AI briefs.</Empty> :
         QUESTION_STATES.map((s) => {
           const list = questions.filter((q) => q.status === s);
           return list.length > 0 && (

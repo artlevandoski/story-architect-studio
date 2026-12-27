@@ -128,7 +128,7 @@ export function ItemEditor({ item, onDone }: { item: Item; onDone: () => void })
       {item.kind === 'link' && (
         <>
           <label className="field">Web address<input type="url" value={url} onChange={(e) => setUrl(e.target.value)} required maxLength={2048} /></label>
-          <label className="check"><input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} /> Private (left out of AI handoffs and exports by default)</label>
+          <label className="check"><input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} /> Private (left out of AI briefs and exports by default)</label>
         </>
       )}
       {statuses && (

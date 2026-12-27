@@ -226,10 +226,6 @@ export function LinksTab({ project, items, pins, projects }: { project: Project;
           ))}
         </ul>
       )}
-      <section className="card spaced stack" aria-labelledby="folders-h">
-        <h3 id="folders-h">Folder shortcuts</h3>
-        <p className="muted small">Shortcuts that open project folders in File Explorer need the optional Studio Companion on a paired Windows PC. It is off on this device, and the web app never sees or stores folder paths.</p>
-      </section>
       <Dialog open={adding} title="Save a link" onClose={() => setAdding(false)}>
         <LinkForm projects={projects} defaultProjectId={project.id} onDone={() => setAdding(false)} />
       </Dialog>
@@ -248,7 +244,7 @@ export function DecisionsTab({ project, items }: { project: Project; items: Item
   return (
     <>
       <div className="row"><h2>Decisions</h2><button type="button" className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" /> Decision</button></div>
-      {decisions.length === 0 ? <Empty>Record decisions so you and your AI handoffs do not reopen them. Approved decisions go into AI handoffs.</Empty> :
+      {decisions.length === 0 ? <Empty>Record decisions so you and your AI do not reopen them. Every AI brief lists the approved ones as settled.</Empty> :
         groups.map(({ s, list }) => list.length > 0 && (
           <section key={s} aria-labelledby={'dec-' + s}>
             <h3 id={'dec-' + s} className="group">{APPROVAL_LABELS[s]} <span className="muted small">{list.length}</span></h3>

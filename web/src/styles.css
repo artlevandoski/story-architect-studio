@@ -293,8 +293,20 @@ h4 { font-size: 14px; margin: 6px 0 2px; }
 .uploaded-images li > :last-child { grid-column: 1 / -1; }
 .timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 
-.ai-grid { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 18px; align-items: start; margin-top: 12px; }
-.handoff { width: 100%; font: 13px/1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace; min-height: 380px; }
+/* The AI page */
+.ai-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.ai-page > * { margin: 0; }
+.ai-page .ai-sessions ul { margin: 0; }
+.ai-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 28px; align-items: start; }
+.ai-ways > .stack { min-width: 0; }
+.ai-ways h3, .ai-ways p, .ai-ways ol { margin: 0; }
+.ai-ways ol { padding-left: 20px; display: grid; gap: 6px; }
+.ai-ways summary::before { content: '▸' / ''; margin-right: 8px; }
+.ai-ways details[open] > summary::before { content: '▾' / ''; }
+.ai-ways .check { display: flex; }
+.ai-ways .check span { min-width: 0; overflow-wrap: anywhere; }
+.ai-phrase { flex: 1 1 200px; margin: 0; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-2); overflow-wrap: anywhere; }
+.brief-text { width: 100%; font: 13px/1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace; min-height: 380px; }
 
 .search-box { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line-2); border-radius: 12px; padding: 0 4px 0 10px; background: var(--panel-2); color: var(--muted); flex: 0 1 240px; }
 .search-box input { border: 0; background: transparent; min-width: 0; width: 100%; padding-left: 2px; }
@@ -429,7 +441,7 @@ dialog::backdrop { background: #020613c4; }
 
 /* ---------- tablet ---------- */
 @media (max-width: 1100px) {
-  .dash, .split, .ai-grid { grid-template-columns: 1fr; }
+  .dash, .split, .ai-ways { grid-template-columns: 1fr; }
   .banner .banner-logo, .hero .hero-logo { width: 120px; max-height: 120px; }
   .banner, .hero { column-gap: 20px; }
 }
@@ -478,7 +490,7 @@ dialog::backdrop { background: #020613c4; }
   .search-box { flex: 1 1 auto; }
   .versions.uploaded-images li, .versions li { grid-template-columns: 72px 1fr; }
   .versions li > :last-child { grid-column: 1 / -1; justify-self: start; }
-  .handoff { min-height: 300px; }
+  .brief-text { min-height: 300px; }
 }
 
 /* Expired sign-in notice in the Sync panel */

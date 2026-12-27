@@ -375,7 +375,7 @@ export function LinkForm({ projects, defaultProjectId = '', onDone }: { projects
           </select>
         </label>
       )}
-      <label className="check"><input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} /> Private (left out of AI handoffs by default)</label>
+      <label className="check"><input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} /> Private (left out of AI briefs by default)</label>
       <SaveError error={w.error} onRetry={submit} />
       <button className="btn primary" disabled={w.pending}>{w.pending ? 'Saving…' : 'Save link'}</button>
     </form>

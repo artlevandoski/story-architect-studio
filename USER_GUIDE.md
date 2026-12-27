@@ -45,6 +45,8 @@ Start with one or two projects you are working on now. Add the others when you g
 
 **Status** keeps the list tidy: Idea, Planning, Active, Waiting, On hold or Completed. Change it with **Edit project**, and press **Add to favorites** for the projects you want at the top.
 
+The **Projects** page has a section for each status, in this order: Active projects, Planning, Waiting, Idea, On hold and Completed. Favorites come first, whatever their status, and empty sections are left out. Tick **Show all projects** for one list of everything from A to Z.
+
 ## A normal day
 
 1. **Open the Dashboard.** "Now" shows what is overdue or due today. **Resume** opens your most recent project.
@@ -57,6 +59,8 @@ Start with one or two projects you are working on now. Add the others when you g
 ## Working with an AI
 
 An AI can write the session note for you. **You review every note, and nothing changes until you add it.**
+
+The **AI** page in the menu (on a phone, under **More**) is the place to start. It shows what is waiting for you, how to start work on a project, and which AIs are connected. If you do not see it, turn it on in **Settings → AI features**.
 
 ### Which way fits you
 
@@ -96,10 +100,12 @@ A proposed project works the same way. Press **Review**, then **Create project**
 
 ### With an AI that is not connected
 
-1. In the project, press **Brief an AI** and paste it into the chat. It says where the project stands and includes the format for the note. If you cannot see the button, tick **Show the AI Workspace on this device** in Settings.
+1. In the project, press **Brief an AI** and paste it into the chat. It says where the project stands and includes the format for the note.
 2. Work as usual.
 3. Ask: "Write the session note now, in the format from the brief."
 4. Copy the answer. In the project, press **Log work**, then **Paste an AI note**. Paste it and press **Review note**.
+
+**To give the AI more,** open the **AI** page and choose the project. Under **Choose notes and links**, tick what it should have. Under **Read or edit the brief**, you see exactly what it will get and can change it. Then press **Copy brief**. Your own changes go into this copy only, not into the project. You can also bring the answer back there with **Paste an AI note**.
 
 ### Good habits
 

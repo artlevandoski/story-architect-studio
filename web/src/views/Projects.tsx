@@ -7,10 +7,11 @@ import { ProjectForm } from '../forms';
 import { AiProposals, SayToPropose } from '../aiProposals';
 import { PROJECT_STATES, PROJECT_STATE_LABELS, type Project } from '../../../shared/types';
 import { AssetImage } from '../media';
-import { PROJECT_SORTS, projectSections, resumeProject, type ProjectSection, type ProjectSort, type SectionKey } from '../../../shared/projectOrder';
+import { allProjects, PROJECT_SORTS, projectSections, resumeProject, type ProjectSection, type ProjectSort, type SectionKey } from '../../../shared/projectOrder';
 
 const SORT_KEY = 'sas.projectSort';
 const COLLAPSED_KEY = 'sas.projectSectionsCollapsed';
+const SHOW_ALL_KEY = 'sas.projectsShowAll';
 
 function FavoriteMark() {
   return <span className="fav-mark" title="Favorite"><Icon name="star" size={18} /><span className="sr-only">Favorite</span></span>;
@@ -85,6 +86,10 @@ export function ProjectsView() {
   const [sort, setSortState] = useState<ProjectSort>(() => (localStorage.getItem(SORT_KEY) === 'name' ? 'name' : 'recent'));
   const setSort = (v: ProjectSort) => { setSortState(v); localStorage.setItem(SORT_KEY, v); };
 
+  // One plain list from A to Z, without sections, filter or banner. Remembered on this device.
+  const [showAll, setShowAllState] = useState(() => localStorage.getItem(SHOW_ALL_KEY) === '1');
+  const setShowAll = (v: boolean) => { setShowAllState(v); localStorage.setItem(SHOW_ALL_KEY, v ? '1' : ''); };
+
   const matching = (projects.data ?? []).filter((p) => filter === 'all' || (filter === 'favorite' ? p.favorite : p.state === filter));
   const sections = projectSections(matching, sort);
 
@@ -113,9 +118,10 @@ export function ProjectsView() {
       <AiProposals />
 
       <div className="toolbar">
-        <label className="field inline">Show
+        <label className="check"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show all projects</label>
+        {!showAll && <><label className="field inline">Status
           <select value={filter} onChange={(e) => { setFilter(e.target.value); setClosedInFilter([]); }}>
-            <option value="all">All projects</option>
+            <option value="all">Any</option>
             <option value="favorite">Favorites</option>
             {PROJECT_STATES.map((s) => <option key={s} value={s}>{PROJECT_STATE_LABELS[s]}</option>)}
           </select>
@@ -124,12 +130,12 @@ export function ProjectsView() {
           <select value={sort} onChange={(e) => setSort(e.target.value as ProjectSort)}>
             {PROJECT_SORTS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
-        </label>
+        </label></>}
         <div className="segmented" role="group" aria-label="Layout">
           <button type="button" aria-pressed={layout === 'gallery'} onClick={() => setLayout('gallery')}>Gallery</button>
           <button type="button" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}>List</button>
         </div>
-        {sections.length > 0 && (
+        {!showAll && sections.length > 0 && (
           <button type="button" className="btn" onClick={() => setShut(allShut ? [] : sections.map((s) => s.key))}>{allShut ? 'Expand all' : 'Collapse all'}</button>
         )}
       </div>
@@ -141,6 +147,11 @@ export function ProjectsView() {
             <p>No projects yet. Each project gets its own board, tasks, ideas and calendar.</p>
             <button type="button" className="btn primary" onClick={() => setCreating(true)}>Create your first project</button>
           </Empty>
+        ) : showAll ? (
+          <section className="project-section" aria-labelledby="projects-all-h">
+            <h2 id="projects-all-h">All projects <span className="muted small">({projects.data.length})</span></h2>
+            {layout === 'gallery' ? <Gallery list={allProjects(projects.data)} /> : <ProjectTable list={allProjects(projects.data)} />}
+          </section>
         ) : matching.length === 0 ? <Empty>No projects match this filter.</Empty> : (
           <>
             {layout === 'gallery' && hero && (

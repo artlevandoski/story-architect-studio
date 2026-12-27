@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkLink, looksLikeLink, providerFor } from '../../shared/links';
-import { buildHandoff, redactLocalPaths, PATH_PLACEHOLDER, type HandoffInput } from '../../shared/handoff';
+import { redactLocalPaths, PATH_PLACEHOLDER } from '../../shared/localPaths';
 import { decodeDataImage, parsePrototypeExport, planCounts, planPrototypeImport, stableId } from '../../shared/prototype';
 import { TEMPLATES } from '../../shared/templates';
 import { ID_RE } from '../../shared/ids';
@@ -35,82 +35,8 @@ const item = (over: Partial<Item>): Item => ({
   createdAt: '', updatedAt: '', revision: 1, ...over,
 });
 
-describe('AI handoff', () => {
-  const note = item({ id: 'n1', title: 'Outline', body: 'Draft lives in C:\\Users\\Robin\\Documents\\night.docx and \\\\nas\\share\\x' });
-  const base: HandoffInput = {
-    project, latestSession: null, openTasks: [], questions: [], selectedNoteIds: [], includePrivateLinks: false, includeOtherLinks: false,
-    items: [
-      note,
-      item({ kind: 'decision', title: 'First person narrator', approval: 'approved' }),
-      item({ kind: 'decision', title: 'Maybe a prologue', approval: 'proposed' }),
-      item({ kind: 'link', title: 'Plot chat', link: { url: 'https://claude.ai/chat/1', host: 'claude.ai', provider: 'Claude', private: false } }),
-      item({ kind: 'link', title: 'Private chat', link: { url: 'https://chatgpt.com/c/2', host: 'chatgpt.com', provider: 'ChatGPT', private: true } }),
-      item({ kind: 'link', title: 'Repo', link: { url: 'https://github.com/x/y', host: 'github.com', provider: 'GitHub', private: false } }),
-      item({ kind: 'artwork', title: 'Cover art' }),
-    ],
-  };
-
-  it('includes approved decisions and conversation links, excluding private links, other links and attachments by default', () => {
-    const md = buildHandoff(base, 'markdown');
-    expect(md).toContain('# Night Shift');
-    expect(md).toContain('Revise chapter two');
-    expect(md).toContain('First person narrator');
-    expect(md).not.toContain('Maybe a prologue');
-    expect(md).toContain('[Plot chat](https://claude.ai/chat/1)');
-    expect(md).not.toContain('Private chat');
-    expect(md).not.toContain('github.com');
-    expect(md).not.toContain('Cover art');
-    expect(md).not.toContain('Outline'); // notes only when selected
-  });
-
-  it('includes steps, where things stand, task details and open questions', () => {
-    const task = (over: Partial<Task>): Task => ({
-      id: 't', projectId: 'p', title: 'T', dueDate: null, priority: 'normal', completedAt: null, createdAt: '', updatedAt: '', revision: 1,
-      sourceItemId: null, type: 'todo', details: '', recurrence: null, nextDue: null, ...over,
-    });
-    const question = (over: Partial<Question>): Question => ({
-      id: 'q', projectId: 'p', question: 'Q', status: 'open', answer: null, askedBy: null, answeredAt: null, createdAt: '', updatedAt: '', revision: 1, ...over,
-    });
-    const md = buildHandoff({
-      ...base,
-      project: { ...project, nextSteps: 'Read it aloud\n- Cut the prologue', standing: { works: 'Chapter one', halfDone: null, broken: 'The ending', date: '2026-12-20', by: 'Claude Code' } },
-      openTasks: [task({ title: 'Print a proof', type: 'test', details: 'On A4.\nBoth sides.' })],
-      questions: [question({ question: 'Which ending?' }), question({ question: 'Old one', status: 'dismissed' })],
-    }, 'markdown');
-    expect(md).toContain('- Revise chapter two\n  1. Read it aloud\n  2. Cut the prologue');
-    expect(md).toContain('Reported 2026-12-20 by Claude Code.\n\n- Works:\n  - Chapter one\n- Broken:\n  - The ending');
-    expect(md).not.toContain('Half done');
-    expect(md).toContain('- [ ] [Test] Print a proof\n  On A4.\n  Both sides.');
-    expect(md).toContain('- Which ending?');
-    expect(md).not.toContain('Old one');
-  });
-
-  it('includes selected notes with local paths removed', () => {
-    const md = buildHandoff({ ...base, selectedNoteIds: ['n1'], includePrivateLinks: true, includeOtherLinks: true }, 'claude');
-    expect(md).toContain('## Outline');
-    expect(md).not.toMatch(/Users\\Robin|nas\\share/);
-    expect(md).toContain(PATH_PLACEHOLDER);
-    expect(md).toContain('Private chat');
-    expect(md).toContain('Working agreements');
-  });
-
-  it('uses the project next action, never one left on the last session', () => {
-    const latestSession = { ...base.latestSession!, nextAction: 'Old step' };
-    const md = buildHandoff({ ...base, project: { ...base.project, nextAction: 'Edited on the Overview' }, latestSession }, 'markdown');
-    expect(md).toContain('- Edited on the Overview');
-    expect(md).not.toContain('Old step');
-    const cleared = buildHandoff({ ...base, project: { ...base.project, nextAction: null }, latestSession }, 'markdown');
-    expect(cleared).toContain('No next action recorded yet.');
-    expect(cleared).not.toContain('Old step');
-  });
-
-  it('produces plain text without Markdown headings', () => {
-    const txt = buildHandoff(base, 'text');
-    expect(txt.startsWith('NIGHT SHIFT')).toBe(true);
-    expect(txt).not.toMatch(/^#/m);
-  });
-
-  it('redacts common local path forms but leaves web links alone', () => {
+describe('local file paths', () => {
+  it('removes common forms but leaves web links alone', () => {
     expect(redactLocalPaths('open file:///C:/x.txt now')).toBe(`open ${PATH_PLACEHOLDER} now`);
     expect(redactLocalPaths('at ~/projects/x and /Users/me/a')).toBe(`at ${PATH_PLACEHOLDER} and ${PATH_PLACEHOLDER}`);
     expect(redactLocalPaths('https://claude.ai/chat/1')).toBe('https://claude.ai/chat/1');
